@@ -86,6 +86,9 @@ bool App::initialize(HINSTANCE hInstance, int nCmdShow) {
         return false;
     }
 
+    SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(wc.hIcon));
+    SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(wc.hIconSm));
+
     BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
 
@@ -184,20 +187,57 @@ void App::init_webview2() {
                             GetClientRect(hwnd_, &bounds);
                             webview_controller_->put_Bounds(bounds);
 
-                            // Set dark background to avoid white flash
                             Microsoft::WRL::ComPtr<ICoreWebView2Controller2> ctrl2;
                             if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&ctrl2)))) {
-                                COREWEBVIEW2_COLOR bg{255, 13, 17, 23};
+                                COREWEBVIEW2_COLOR bg{255, 9, 11, 15};
                                 ctrl2->put_DefaultBackgroundColor(bg);
                             }
 
                             Microsoft::WRL::ComPtr<ICoreWebView2Settings> settings;
                             if (SUCCEEDED(webview_->get_Settings(&settings))) {
                                 settings->put_IsStatusBarEnabled(FALSE);
-                                settings->put_AreDefaultContextMenusEnabled(TRUE);
+                                settings->put_AreDefaultContextMenusEnabled(FALSE);
+                                settings->put_AreDevToolsEnabled(FALSE);
+                                settings->put_IsZoomControlEnabled(FALSE);
+                                settings->put_IsBuiltInErrorPageEnabled(FALSE);
                                 settings->put_IsScriptEnabled(TRUE);
                                 settings->put_IsWebMessageEnabled(TRUE);
+#ifdef __ICoreWebView2Settings3_INTERFACE_DEFINED__
+                                Microsoft::WRL::ComPtr<ICoreWebView2Settings3> s3;
+                                if (SUCCEEDED(settings.As(&s3))) s3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
+#endif
+#ifdef __ICoreWebView2Settings4_INTERFACE_DEFINED__
+                                Microsoft::WRL::ComPtr<ICoreWebView2Settings4> s4;
+                                if (SUCCEEDED(settings.As(&s4))) {
+                                    s4->put_IsGeneralAutofillEnabled(FALSE);
+                                    s4->put_IsPasswordAutosaveEnabled(FALSE);
+                                }
+#endif
+#ifdef __ICoreWebView2Settings5_INTERFACE_DEFINED__
+                                Microsoft::WRL::ComPtr<ICoreWebView2Settings5> s5;
+                                if (SUCCEEDED(settings.As(&s5))) s5->put_IsPinchZoomEnabled(FALSE);
+#endif
+#ifdef __ICoreWebView2Settings6_INTERFACE_DEFINED__
+                                Microsoft::WRL::ComPtr<ICoreWebView2Settings6> s6;
+                                if (SUCCEEDED(settings.As(&s6))) s6->put_IsSwipeNavigationEnabled(FALSE);
+#endif
                             }
+
+                            webview_->add_NavigationStarting(
+                                Microsoft::WRL::Callback<ICoreWebView2NavigationStartingEventHandler>(
+                                    [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                                        LPWSTR uri = nullptr;
+                                        if (SUCCEEDED(args->get_Uri(&uri)) && uri) {
+                                            std::wstring u(uri);
+                                            bool allowed = (u.rfind(L"https://gitload.local/", 0) == 0) ||
+                                                           (u.rfind(L"data:", 0) == 0) ||
+                                                           (u.rfind(L"about:blank", 0) == 0);
+                                            if (!allowed) args->put_Cancel(TRUE);
+                                            CoTaskMemFree(uri);
+                                        }
+                                        return S_OK;
+                                    }).Get(),
+                                nullptr);
 
                             // Handle messages + drag-and-drop AdditionalObjects
                             webview_->add_WebMessageReceived(
@@ -403,14 +443,35 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
         return;
     }
 
-    // Run everything else asynchronously on worker thread
+    if (method == "clipboard.write") {
+        std::wstring text = path_utils::utf8_to_wide(params.value("text", ""));
+        if (OpenClipboard(hwnd_)) {
+            EmptyClipboard();
+            size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+            HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if (hmem) {
+                void* ptr = GlobalLock(hmem);
+                if (ptr) {
+                    memcpy(ptr, text.c_str(), bytes);
+                    GlobalUnlock(hmem);
+                    SetClipboardData(CF_UNICODETEXT, hmem);
+                }
+            }
+            CloseClipboard();
+            reply_ok(id, {{"ok", true}});
+        } else {
+            reply_error(id, "Unable to open clipboard.");
+        }
+        return;
+    }
+
     std::thread([this, id, method, params]() {
         try {
             if (method == "app.info") {
                 reply_ok(id, {
                     {"version", GITLOAD_VERSION},
                     {"developer", "papiniz"},
-                    {"attribution", "papiniz also here"},
+                    {"attribution", "developed by papiniz"},
                     {"git_installed", git::GitIntegration::is_git_installed()},
                     {"git_version", git::GitIntegration::git_version()},
                     {"git_lfs_installed", git::GitIntegration::is_git_lfs_installed()},
@@ -581,6 +642,55 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                 });
                 return;
             }
+            if (method == "repos.commits") {
+                std::string err;
+                auto list = repos_->list_commits(
+                    params.value("owner", ""), params.value("repo", ""),
+                    params.value("branch", "main"), params.value("per_page", 25), &err);
+                if (!err.empty() && list.empty()) { reply_error(id, err); return; }
+                nlohmann::json arr = nlohmann::json::array();
+                for (const auto& c : list) arr.push_back(github::RepoManager::commit_to_json(c));
+                reply_ok(id, arr);
+                return;
+            }
+            if (method == "repos.set_visibility") {
+                auto res = repos_->update_repository_visibility(
+                    params.value("owner", ""), params.value("repo", ""),
+                    params.value("private", true));
+                if (!res.ok) { reply_error(id, res.error); return; }
+                reply_ok(id, {
+                    {"ok", true},
+                    {"verified", res.verified},
+                    {"repo", github::RepoManager::repo_to_json(res.repo)}
+                });
+                return;
+            }
+            if (method == "repos.update_settings") {
+                auto res = repos_->update_repository_settings(
+                    params.value("owner", ""), params.value("repo", ""),
+                    params.value("description", ""), params.value("default_branch", ""));
+                if (!res.ok) { reply_error(id, res.error); return; }
+                reply_ok(id, {
+                    {"ok", true},
+                    {"verified", res.verified},
+                    {"repo", github::RepoManager::repo_to_json(res.repo)}
+                });
+                return;
+            }
+            if (method == "repos.delete") {
+                auto res = repos_->delete_repository(
+                    params.value("owner", ""), params.value("repo", ""),
+                    params.value("confirmation", ""));
+                if (!res.ok) {
+                    reply_error(id, res.error);
+                    return;
+                }
+                reply_ok(id, {
+                    {"ok", true},
+                    {"verified_deleted", res.verified_deleted}
+                });
+                return;
+            }
 
             // Upload / Scanner / Sanitizer / Diff / Gate pipeline
             if (method == "scan.run") {
@@ -685,6 +795,38 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                     {"cert_findings", cert_arr},
                     {"cert_summary", scanner::CertFilter::summary_to_json(last_scan_.cert_summary)}
                 });
+                return;
+            }
+
+            if (method == "sanitizer.apply_build_filter") {
+                std::lock_guard<std::mutex> lock(session_mu_);
+                if (!has_scan_) { reply_error(id, "Run scan first."); return; }
+                bool include_dist = params.value("include_distributables", false);
+                auto res = sanitizer::SanitizerEngine::apply_build_filter(staging_, last_scan_, include_dist);
+                reply_ok(id, {
+                    {"included_distributables", res.included_distributables},
+                    {"excluded_artifacts", res.excluded_artifacts},
+                    {"logs_kept_excluded", res.logs_kept_excluded}
+                });
+                return;
+            }
+
+            if (method == "sanitizer.mark_finding") {
+                std::string fid = params.value("id", "");
+                std::string status = params.value("status", "reviewed");
+                std::lock_guard<std::mutex> lock(session_mu_);
+                bool ok = false;
+                for (auto& f : last_scan_.findings) {
+                    if (f.id == fid) {
+                        f.upload_status = status;
+                        if (status == "false_positive" || status == "reviewed") {
+                            staging_.keep_despite_warning(f.repo_path, "Marked as " + status + " by user.");
+                        }
+                        ok = true;
+                        break;
+                    }
+                }
+                reply_ok(id, {{"ok", ok}});
                 return;
             }
 
@@ -851,10 +993,34 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
 
             // README Builder
             if (method == "readme.catalog") {
+                nlohmann::json custom = nlohmann::json::array();
+                for (const auto& t : db_.list_readme_templates()) {
+                    custom.push_back({
+                        {"id", "custom_" + std::to_string(t.id)},
+                        {"db_id", t.id},
+                        {"name", t.name},
+                        {"description", t.description},
+                        {"markdown", t.markdown},
+                        {"custom", true}
+                    });
+                }
                 reply_ok(id, {
                     {"badges", readme::ReadmeEngine::catalog_to_json(params.value("query", ""))},
-                    {"templates", readme::ReadmeEngine::templates_to_json()}
+                    {"templates", readme::ReadmeEngine::templates_to_json()},
+                    {"custom_templates", custom}
                 });
+                return;
+            }
+            if (method == "readme.save_template") {
+                auto tid = db_.add_readme_template(
+                    params.value("name", "Custom Template"),
+                    params.value("description", ""),
+                    params.value("markdown", ""));
+                reply_ok(id, {{"id", tid}});
+                return;
+            }
+            if (method == "readme.delete_template") {
+                reply_ok(id, {{"ok", db_.delete_readme_template(params.value("db_id", int64_t(0)))}});
                 return;
             }
             if (method == "readme.build_badge") {

@@ -15,19 +15,19 @@ const std::unordered_map<std::string, std::unordered_map<std::string, std::strin
             {"dialog_select_files", "Select files to upload"},
             {"dialog_select_folders", "Select folders to upload"},
             {"webview_missing", "Microsoft Edge WebView2 Runtime is required to run GitLoad."},
-            {"window_title", "GitLoad — GitHub Publishing & Release Management"}
+            {"window_title", "GitLoad"}
         }},
         {"tr", {
             {"dialog_select_files", "Yüklenecek dosyaları seçin"},
             {"dialog_select_folders", "Yüklenecek klasörleri seçin"},
             {"webview_missing", "GitLoad çalıştırmak için Microsoft Edge WebView2 Runtime gereklidir."},
-            {"window_title", "GitLoad — GitHub Yayınlama ve Sürüm Yönetimi"}
+            {"window_title", "GitLoad"}
         }},
         {"de", {
             {"dialog_select_files", "Dateien zum Hochladen auswählen"},
             {"dialog_select_folders", "Ordner zum Hochladen auswählen"},
             {"webview_missing", "Für GitLoad wird die Microsoft Edge WebView2-Laufzeit benötigt."},
-            {"window_title", "GitLoad — GitHub-Veröffentlichung & Release-Verwaltung"}
+            {"window_title", "GitLoad"}
         }}
     };
     return kDict;

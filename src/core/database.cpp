@@ -121,6 +121,13 @@ bool Database::run_migrations() {
             severity TEXT NOT NULL,
             message TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS readme_templates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            markdown TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
     )SQL";
     return exec_sql(schema);
 }
@@ -413,6 +420,60 @@ std::vector<CustomSecretRule> Database::list_custom_rules() {
         r.placeholder = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 4));
         r.enabled = sqlite3_column_int(stmt, 5) != 0;
         out.push_back(std::move(r));
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+int64_t Database::add_readme_template(const std::string& name, const std::string& description, const std::string& markdown) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!db_) return 0;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "INSERT INTO readme_templates(name, description, markdown, created_at) VALUES(?,?,?,?);", -1, &stmt, nullptr) != SQLITE_OK) {
+        return 0;
+    }
+    std::string ts = now_iso();
+    sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, description.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, markdown.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, ts.c_str(), -1, SQLITE_TRANSIENT);
+    int64_t id = 0;
+    if (sqlite3_step(stmt) == SQLITE_DONE) id = sqlite3_last_insert_rowid(db_);
+    sqlite3_finalize(stmt);
+    return id;
+}
+
+bool Database::delete_readme_template(int64_t id) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!db_) return false;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM readme_templates WHERE id=?;", -1, &stmt, nullptr) != SQLITE_OK) return false;
+    sqlite3_bind_int64(stmt, 1, id);
+    bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+std::vector<SavedReadmeTemplate> Database::list_readme_templates() {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::vector<SavedReadmeTemplate> out;
+    if (!db_) return out;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, "SELECT id, name, description, markdown, created_at FROM readme_templates ORDER BY id DESC;", -1, &stmt, nullptr) != SQLITE_OK) {
+        return out;
+    }
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        SavedReadmeTemplate t;
+        t.id = sqlite3_column_int64(stmt, 0);
+        auto col = [&](int c) -> std::string {
+            const unsigned char* s = sqlite3_column_text(stmt, c);
+            return s ? reinterpret_cast<const char*>(s) : "";
+        };
+        t.name = col(1);
+        t.description = col(2);
+        t.markdown = col(3);
+        t.created_at = col(4);
+        out.push_back(std::move(t));
     }
     sqlite3_finalize(stmt);
     return out;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -47,9 +48,12 @@ struct CertFinding {
     bool contains_private_key = false;
     bool detected_by_content = false;
     bool detected_by_extension = false;
-    std::string severity; // "critical" | "high" | "medium" | "info"
+    std::string detected_format;
+    std::string encryption_status;
+    bool content_readable = false;
+    std::string severity;
     std::string reason;
-    std::string warning;  // non-empty if private key or signing material
+    std::string warning;
     CertDecision decision = CertDecision::PendingReview;
 };
 
@@ -72,15 +76,12 @@ public:
     static std::string decision_to_string(CertDecision d);
     static CertDecision decision_from_string(const std::string& s);
 
-    // Inspect a file strictly without ever returning raw private key material.
     static std::optional<CertFinding> inspect_file(
         const std::string& local_path,
         const std::string& repo_path,
         const std::vector<uint8_t>& sample_bytes,
         uint64_t full_size_bytes);
 
-    // Compute default decision for a finding given the user-selected optional mode.
-    // Note: GitLoad NEVER silently excludes certificate files without explicit policy.
     static CertDecision evaluate_decision(
         const CertFinding& finding,
         CertFilterMode mode,
@@ -91,4 +92,4 @@ public:
     static nlohmann::json summary_to_json(const CertSummary& s);
 };
 
-} // namespace gitload::scanner
+}

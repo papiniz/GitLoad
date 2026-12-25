@@ -10,7 +10,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int nCmdShow) {
     (void)hr;
 
     gitload::diagnostics::Logger::instance().init();
-    gitload::diagnostics::Logger::instance().info("app", "GitLoad starting (papiniz also here)");
+    gitload::diagnostics::Logger::instance().info("app", "GitLoad starting (developed by papiniz)");
 
     gitload::core::App app;
     if (!app.initialize(hInstance, nCmdShow)) {

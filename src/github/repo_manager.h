@@ -23,11 +23,37 @@ struct RepoInfo {
     std::string language;
     int stargazers_count = 0;
     uint64_t size_kb = 0;
+    bool permissions_admin = false;
+    bool permissions_push = false;
+};
+
+struct CommitInfo {
+    std::string sha;
+    std::string message;
+    std::string author_name;
+    std::string date;
+    std::string html_url;
+};
+
+struct RepoMutationResult {
+    bool ok = false;
+    bool verified = false;
+    RepoInfo repo;
+    std::string error;
+    int status_code = 0;
+};
+
+struct DeleteRepoResult {
+    bool ok = false;
+    bool verified_deleted = false;
+    bool missing_permission = false;
+    std::string error;
+    int status_code = 0;
 };
 
 struct CreateRepoRequest {
     std::string name;
-    std::string owner_org; // empty => authenticated user
+    std::string owner_org;
     std::string description;
     bool is_private = true;
     bool auto_init = false;
@@ -44,8 +70,8 @@ struct BranchInfo {
 
 struct TreeEntry {
     std::string path;
-    std::string mode; // "100644", "100755", "040000", "120000", "160000"
-    std::string type; // "blob", "tree", "commit"
+    std::string mode;
+    std::string type;
     std::string sha;
     uint64_t size = 0;
 };
@@ -74,8 +100,15 @@ public:
     std::vector<RepoInfo> list_repositories(std::string* out_error = nullptr, int max_pages = 5);
     std::optional<RepoInfo> get_repository(const std::string& owner, const std::string& repo, int* out_status = nullptr);
     RepoResult create_repository(const CreateRepoRequest& req);
+    RepoMutationResult update_repository_visibility(const std::string& owner, const std::string& repo, bool make_private);
+    RepoMutationResult update_repository_settings(const std::string& owner, const std::string& repo,
+                                                  const std::string& description, const std::string& default_branch);
+    DeleteRepoResult delete_repository(const std::string& owner, const std::string& repo,
+                                       const std::string& typed_confirmation);
 
     std::vector<BranchInfo> list_branches(const std::string& owner, const std::string& repo, std::string* out_error = nullptr);
+    std::vector<CommitInfo> list_commits(const std::string& owner, const std::string& repo,
+                                         const std::string& branch, int per_page = 25, std::string* out_error = nullptr);
     std::optional<std::string> get_branch_head_sha(const std::string& owner, const std::string& repo, const std::string& branch, int* out_status = nullptr);
     RemoteTreeSnapshot fetch_recursive_tree(const std::string& owner, const std::string& repo, const std::string& branch);
 
@@ -86,6 +119,7 @@ public:
 
     static nlohmann::json repo_to_json(const RepoInfo& r);
     static nlohmann::json branch_to_json(const BranchInfo& b);
+    static nlohmann::json commit_to_json(const CommitInfo& c);
     static nlohmann::json tree_entry_to_json(const TreeEntry& e);
 
 private:

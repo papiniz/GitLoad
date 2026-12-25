@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { onEvent, rpc } from './bridge/api';
 import { Sidebar, type ViewId } from './components/Sidebar';
+import { Modal } from './components/ui/Modal';
 import { t, type Lang } from './i18n';
 import { OverviewView } from './views/OverviewView';
 import { RepositoriesView } from './views/RepositoriesView';
@@ -12,8 +13,16 @@ import { HistoryView } from './views/HistoryView';
 import { SettingsView } from './views/SettingsView';
 
 interface Repo {
-  name: string; owner: string; full_name: string; description: string;
-  private: boolean; default_branch: string; updated_at: string; html_url: string; language: string;
+  name: string;
+  owner: string;
+  full_name: string;
+  description: string;
+  private: boolean;
+  default_branch: string;
+  updated_at: string;
+  html_url: string;
+  language: string;
+  permissions_admin?: boolean;
 }
 
 export const App: React.FC = () => {
@@ -23,11 +32,10 @@ export const App: React.FC = () => {
   const [defaultCertMode, setDefaultCertMode] = useState('manual_review');
   const [account, setAccount] = useState<{ connected: boolean; login?: string; name?: string; scopes?: string[]; organizations?: string[] } | null>(null);
   const [repos, setRepos] = useState<Repo[]>([]);
-  const [history, setHistory] = useState<Array<{ id: number; owner: string; repo: string; branch: string; commit_sha: string; commit_message: string; timestamp: string; status: string; final_size: number }>>([]);
+  const [history, setHistory] = useState<Array<{ id: number; owner: string; repo: string; branch: string; commit_sha: string; commit_message: string; timestamp: string; status: string; final_size: number; commit_url?: string }>>([]);
   const [uploadTarget, setUploadTarget] = useState({ owner: '', repo: '', branch: 'main' });
-  const [updateBanner, setUpdateBanner] = useState<{ tag: string; notes: string; url: string } | null>(null);
+  const [updateTag, setUpdateTag] = useState<string | null>(null);
 
-  // Create repo modal
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -36,6 +44,16 @@ export const App: React.FC = () => {
   const [newGitignore, setNewGitignore] = useState('');
   const [newLicense, setNewLicense] = useState('');
   const [createErr, setCreateErr] = useState('');
+
+  useEffect(() => {
+    const suppressDefaultMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+    };
+    window.addEventListener('contextmenu', suppressDefaultMenu);
+    return () => window.removeEventListener('contextmenu', suppressDefaultMenu);
+  }, []);
 
   const loadAccountAndRepos = useCallback(async () => {
     try {
@@ -63,9 +81,9 @@ export const App: React.FC = () => {
     loadAccountAndRepos();
 
     const offUpd = onEvent('update_check', (data) => {
-      const r = data as { ok: boolean; update_available: boolean; latest: { tag_name: string; body_notes: string; html_url: string } };
+      const r = data as { ok: boolean; update_available: boolean; latest: { tag_name: string } };
       if (r?.ok && r.update_available && r.latest?.tag_name) {
-        setUpdateBanner({ tag: r.latest.tag_name, notes: r.latest.body_notes, url: r.latest.html_url });
+        setUpdateTag(r.latest.tag_name);
       }
     });
     return offUpd;
@@ -75,11 +93,16 @@ export const App: React.FC = () => {
     setCreateErr('');
     try {
       const created = await rpc<Repo>('repos.create', {
-        name: newName.trim(), description: newDesc, private: newPrivate,
-        auto_init: newAutoInit, gitignore_template: newGitignore, license_template: newLicense
+        name: newName.trim(),
+        description: newDesc,
+        private: newPrivate,
+        auto_init: newAutoInit,
+        gitignore_template: newGitignore,
+        license_template: newLicense
       });
       setShowCreate(false);
-      setNewName(''); setNewDesc('');
+      setNewName('');
+      setNewDesc('');
       await loadAccountAndRepos();
       setUploadTarget({ owner: created.owner, repo: created.name, branch: created.default_branch });
     } catch (e) {
@@ -88,42 +111,51 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="app-shell">
-      <Sidebar active={view} onSelect={setView} lang={lang} version={version} accountLogin={account?.connected ? account.login : undefined} />
+    <div className="gl-shell">
+      <Sidebar
+        active={view}
+        onSelect={setView}
+        lang={lang}
+        version={version}
+        accountLogin={account?.connected ? account.login : undefined}
+        hasUpdate={Boolean(updateTag)}
+      />
 
-      <div className="main-area">
-        {updateBanner && (
-          <div className="update-banner">
-            <span>GitLoad update available: <strong className="mono">{updateBanner.tag}</strong></span>
-            <div className="row">
-              <button className="btn btn-sm btn-primary" onClick={() => rpc('updater.install')}>Update Now</button>
-              <button className="btn btn-sm" onClick={() => setUpdateBanner(null)}>Remind Later</button>
-            </div>
+      <div className="gl-main">
+        <header className="gl-topbar">
+          <div className="font-display text-[13.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+            {t(lang, `nav.${view}`)}
           </div>
-        )}
-
-        <header className="topbar">
-          <div className="topbar-title">{t(lang, `nav.${view}`)}</div>
-          <div className="topbar-right">
-            <select className="select" style={{ height: 26, fontSize: 11.5 }} value={lang} onChange={(e) => {
-              const l = e.target.value as Lang;
-              setLang(l);
-              rpc('settings.update', { language: l }).catch(() => {});
-            }}>
+          <div className="flex items-center gap-2.5">
+            <select
+              className="gl-select !h-[26px] !text-[11.5px]"
+              value={lang}
+              onChange={(e) => {
+                const l = e.target.value as Lang;
+                setLang(l);
+                rpc('settings.update', { language: l }).catch(() => {});
+              }}
+            >
               <option value="en">EN</option>
               <option value="tr">TR</option>
               <option value="de">DE</option>
             </select>
-            <span className={`badge ${account?.connected ? 'badge-success' : ''}`}>
-              {account?.connected ? `@${account.login}` : t(lang, 'common.disconnected')}
+            <span className={`gl-badge ${account?.connected ? 'gl-badge-success' : ''}`}>
+              {account?.connected ? account.login : t(lang, 'common.disconnected')}
             </span>
           </div>
         </header>
 
-        <main className="content">
+        <main key={view} className="gl-content">
           {view === 'overview' && (
             <OverviewView
-              lang={lang} version={version} account={account} repos={repos} history={history}
+              lang={lang}
+              version={version}
+              account={account}
+              repos={repos}
+              history={history}
+              updateTag={updateTag}
+              onInstallUpdate={() => rpc('updater.install')}
               onNavigate={setView}
               onOpenCreateRepo={() => setShowCreate(true)}
               onSelectRepoForUpload={(owner, repo, branch) => { setUploadTarget({ owner, repo, branch }); setView('upload'); }}
@@ -131,7 +163,8 @@ export const App: React.FC = () => {
           )}
           {view === 'repositories' && (
             <RepositoriesView
-              repos={repos} onRefresh={loadAccountAndRepos}
+              repos={repos}
+              onRefresh={loadAccountAndRepos}
               onOpenCreateRepo={() => setShowCreate(true)}
               onSelectForUpload={(owner, repo, branch) => { setUploadTarget({ owner, repo, branch }); setView('upload'); }}
             />
@@ -156,31 +189,29 @@ export const App: React.FC = () => {
       </div>
 
       {showCreate && (
-        <div className="modal-backdrop" onClick={() => setShowCreate(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="row-between" style={{ marginBottom: 12 }}>
-              <div className="panel-title">Create GitHub Repository</div>
-              <button className="btn btn-sm" onClick={() => setShowCreate(false)}>Close</button>
+        <Modal title="Create Repository" onClose={() => setShowCreate(false)}>
+          <div className="flex flex-col gap-3">
+            {createErr && <div className="gl-alert gl-alert-danger">{createErr}</div>}
+            <input className="gl-input" placeholder="Repository name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <input className="gl-input" placeholder="Description (optional)" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
+            <div className="flex items-center gap-4 text-[12px] text-[var(--text-secondary)]">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" className="accent-[#3b82f6]" checked={newPrivate} onChange={(e) => setNewPrivate(e.target.checked)} /> Private
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" className="accent-[#3b82f6]" checked={newAutoInit} onChange={(e) => setNewAutoInit(e.target.checked)} /> Initialize README
+              </label>
             </div>
-            {createErr && <div className="alert alert-danger">{createErr}</div>}
-            <div className="col" style={{ gap: 10 }}>
-              <input className="input" placeholder="Repository name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-              <input className="input" placeholder="Description (optional)" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
-              <div className="row">
-                <label className="row"><input type="checkbox" checked={newPrivate} onChange={(e) => setNewPrivate(e.target.checked)} /> Private repository</label>
-                <label className="row"><input type="checkbox" checked={newAutoInit} onChange={(e) => setNewAutoInit(e.target.checked)} /> Initialize with README</label>
-              </div>
-              <div className="grid-2">
-                <input className="input" placeholder=".gitignore template (e.g. C++)" value={newGitignore} onChange={(e) => setNewGitignore(e.target.value)} />
-                <input className="input" placeholder="License (e.g. mit)" value={newLicense} onChange={(e) => setNewLicense(e.target.value)} />
-              </div>
-              <div className="row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
-                <button className="btn" onClick={() => setShowCreate(false)}>Cancel</button>
-                <button className="btn btn-primary" disabled={!newName.trim()} onClick={handleCreateRepo}>Create Repository</button>
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input className="gl-input" placeholder=".gitignore (e.g. C++)" value={newGitignore} onChange={(e) => setNewGitignore(e.target.value)} />
+              <input className="gl-input" placeholder="License (e.g. mit)" value={newLicense} onChange={(e) => setNewLicense(e.target.value)} />
+            </div>
+            <div className="flex justify-end gap-2 mt-2">
+              <button className="gl-btn" onClick={() => setShowCreate(false)}>Cancel</button>
+              <button className="gl-btn gl-btn-primary" disabled={!newName.trim()} onClick={handleCreateRepo}>Create Repository</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

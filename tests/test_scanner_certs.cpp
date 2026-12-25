@@ -2,6 +2,8 @@
 
 #include "core/crypto_utils.h"
 #include "core/path_utils.h"
+#include "sanitizer/sanitizer_engine.h"
+#include "sanitizer/staging_manager.h"
 #include "scanner/cert_filter.h"
 #include "scanner/fs_scanner.h"
 #include "scanner/security_scanner.h"
@@ -92,14 +94,14 @@ TEST_CASE("Scanner detects secrets, high-entropy values, webhooks, PII, unnecess
         if (f.rule_name == "AWS Access Key ID") found_aws = true;
         if (f.rule_name == "Discord Webhook URL") found_discord = true;
         if (f.rule_name == "High-Entropy Credential") found_entropy = true;
-        if (f.repo_path == ".env" && f.category == gitload::scanner::FindingCategory::SensitiveFile) found_env = true;
-        if (f.repo_path == ".env.example" && f.category == gitload::scanner::FindingCategory::SensitiveFile) found_env_example_flagged = true;
+        if (f.repo_path == ".env" && f.category == gitload::scanner::FindingCategory::DangerousConfig) found_env = true;
+        if (f.repo_path == ".env.example" && (f.category == gitload::scanner::FindingCategory::SensitiveFile || f.category == gitload::scanner::FindingCategory::DangerousConfig)) found_env_example_flagged = true;
         if (f.line == 5 && f.category == gitload::scanner::FindingCategory::Secret) placeholder_false_positive = true;
         if (f.rule_name == "Email Address" && f.line == 10) found_example_email = true;
-        if (f.rule_name == "Private IP Address") found_ip = true;
+        if (f.rule_name == "Private IP Address" && f.category == gitload::scanner::FindingCategory::NetworkInfra) found_ip = true;
         if (f.rule_name == "Local User Home Path") found_home = true;
         if (f.repo_path == "node_modules/pkg/index.js" && f.category == gitload::scanner::FindingCategory::UnnecessaryFile) found_nm = true;
-        if (f.repo_path == "debug.log" && f.category == gitload::scanner::FindingCategory::UnnecessaryFile) found_log = true;
+        if (f.repo_path == "debug.log" && f.category == gitload::scanner::FindingCategory::BuildArtifact) found_log = true;
         if (f.rule_name == "Archive Path Traversal Entry") found_zip_slip = true;
         if (f.rule_name == "Sensitive File Inside Archive") found_zip_env = true;
         if (f.category == gitload::scanner::FindingCategory::Binary && f.repo_path == "tool.exe") found_bin = true;
@@ -207,4 +209,58 @@ TEST_CASE("Path utilities reject traversal and reserved device names") {
     CHECK_FALSE(normalize_repo_path("C:\\Windows\\System32").has_value());
     CHECK_FALSE(normalize_repo_path("\\\\server\\share\\file").has_value());
     CHECK_FALSE(normalize_repo_path("src/CON.txt").has_value());
+}
+
+TEST_CASE("Security telemetry, certificate format/encryption, and build log exclusion") {
+    using namespace gitload::scanner;
+    using namespace gitload::sanitizer;
+
+    auto dir = make_temp_dir("intel");
+    auto stg_root = make_temp_dir("intel_stg");
+    write_file(dir / "dist/app.exe", std::string("MZ\x90\x00\x03\x00\x00\x00", 8));
+    write_file(dir / "build.log", "compiler trace\n");
+    write_file(dir / "app.cfg", "NODE_TLS_REJECT_UNAUTHORIZED=0\nhost = db.internal\n");
+
+    SourceMapping sm{gitload::path_utils::wide_to_utf8(dir.wstring()), "", true};
+    auto report = SecurityScanner::scan_paths({sm});
+    CHECK(report.files_inspected >= 3);
+    CHECK(report.coverage_percent == doctest::Approx(100.0));
+    CHECK(report.duration_ms >= 0);
+
+    bool found_cfg = false, found_internal = false, found_dist = false, found_build_log = false;
+    for (const auto& f : report.findings) {
+        if (f.category == FindingCategory::DangerousConfig) found_cfg = true;
+        if (f.category == FindingCategory::NetworkInfra) found_internal = true;
+        CHECK_FALSE(f.confidence_label.empty());
+        CHECK_FALSE(f.detection_method.empty());
+    }
+    for (const auto& fm : report.files) {
+        if (fm.build_kind == BuildArtifactKind::DistributableBinary) found_dist = true;
+        if (fm.build_kind == BuildArtifactKind::BuildLog) found_build_log = true;
+    }
+    CHECK(found_cfg);
+    CHECK(found_internal);
+    CHECK(found_dist);
+    CHECK(found_build_log);
+
+    StagingManager staging(stg_root);
+    REQUIRE(staging.create_session("bf1"));
+    REQUIRE(staging.populate_from_scan(report));
+    auto res = SanitizerEngine::apply_build_filter(staging, report, true);
+    CHECK(res.included_distributables >= 1);
+    CHECK(res.logs_kept_excluded >= 1);
+    CHECK(staging.files().at("build.log").op == StagedOp::Excluded);
+    CHECK(staging.files().at("dist/app.exe").op != StagedOp::Excluded);
+
+    std::string enc_pem = "-----BEGIN ENCRYPTED " + std::string("PRIVATE KEY") + "-----\ntest\n-----END ENCRYPTED " + std::string("PRIVATE KEY") + "-----\n";
+    std::vector<uint8_t> eb(enc_pem.begin(), enc_pem.end());
+    auto cf = CertFilter::inspect_file("id.pem", "id.pem", eb, eb.size());
+    REQUIRE(cf.has_value());
+    CHECK(cf->encryption_status == "Encrypted");
+    CHECK(cf->detected_format == "PEM Private Key");
+    CHECK(cf->content_readable);
+
+    staging.destroy_session();
+    fs::remove_all(dir);
+    fs::remove_all(stg_root);
 }

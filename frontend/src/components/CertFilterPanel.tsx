@@ -1,4 +1,5 @@
 import React from 'react';
+import { ShieldAlert, KeyRound, Lock, FileKey } from 'lucide-react';
 import { formatBytes } from '../bridge/api';
 
 export interface CertFinding {
@@ -10,6 +11,9 @@ export interface CertFinding {
   contains_private_key: boolean;
   detected_by_content: boolean;
   detected_by_extension: boolean;
+  detected_format?: string;
+  encryption_status?: string;
+  content_readable?: boolean;
   severity: string;
   reason: string;
   warning: string;
@@ -47,93 +51,96 @@ const MODES = [
 export const CertFilterPanel: React.FC<Props> = ({ mode, findings, summary, onModeChange, onDecisionChange }) => {
   if (!findings || findings.length === 0) {
     return (
-      <div className="panel">
-        <div className="panel-header">
-          <div className="panel-title">Certificate &amp; Signing Files (Optional Filter)</div>
-          <span className="badge badge-success">0 detected</span>
+      <div className="gl-surface p-4 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <FileKey size={15} className="text-[var(--text-muted)]" />
+          <span className="text-[13px] font-medium">Certificate &amp; Signing Files</span>
+          <span className="text-[12px] text-[var(--text-muted)]">Optional filter</span>
         </div>
-        <div className="muted">No certificate, signing, or cryptographic key files were detected in this publishing scope.</div>
+        <span className="gl-badge gl-badge-success">0 detected</span>
       </div>
     );
   }
 
   return (
-    <div className="panel">
-      <div className="panel-header">
-        <div className="panel-title">Certificate &amp; Signing Files (Optional Filter)</div>
-        <div className="row">
-          <span className="badge">{summary.detected_certificate_files} detected</span>
+    <div className="gl-surface overflow-hidden">
+      <div className="p-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <KeyRound size={15} className="text-[var(--accent)]" />
+          <span className="text-[13px] font-semibold">Certificate &amp; Signing Files</span>
+          <span className="gl-badge">{summary.detected_certificate_files} detected</span>
           {summary.detected_private_key_files > 0 && (
-            <span className="badge badge-critical">{summary.detected_private_key_files} private key(s)</span>
+            <span className="gl-badge gl-badge-critical">
+              <ShieldAlert size={11} />
+              {summary.detected_private_key_files} private key(s)
+            </span>
           )}
-          <span className="badge badge-success">{summary.included_files + summary.manually_approved_files} included</span>
-          <span className="badge badge-warning">{summary.excluded_files} excluded</span>
+          <span className="gl-badge gl-badge-success">{summary.included_files + summary.manually_approved_files} included</span>
+          <span className="gl-badge gl-badge-warning">{summary.excluded_files} excluded</span>
         </div>
-      </div>
-
-      <div className="alert alert-info">
-        Certificate filtering is optional and user-controlled. Original local files are never deleted or modified.
-        Private key contents are never shown in logs or previews.
-      </div>
-
-      <div className="row" style={{ marginBottom: 10 }}>
-        <label className="muted">Filter Policy:</label>
-        <select className="select" value={mode} onChange={(e) => onModeChange(e.target.value)}>
+        <select className="gl-select" value={mode} onChange={(e) => onModeChange(e.target.value)}>
           {MODES.map((m) => (
             <option key={m.id} value={m.id}>{m.label}</option>
           ))}
         </select>
       </div>
 
-      <table className="table">
-        <thead>
-          <tr>
-            <th>File</th>
-            <th>Category</th>
-            <th>Detection</th>
-            <th>Size</th>
-            <th>Explanation</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {findings.map((cf) => (
-            <tr key={cf.id}>
-              <td className="mono">
-                {cf.repo_path}
-                {cf.contains_private_key && (
-                  <div style={{ color: '#ff7b72', fontSize: 11, marginTop: 2 }}>
-                    HIGH-SEVERITY: Private key material
-                  </div>
-                )}
-              </td>
-              <td>
-                <span className={`badge ${cf.contains_private_key ? 'badge-critical' : cf.severity === 'medium' ? 'badge-warning' : ''}`}>
-                  {cf.category.replace(/_/g, ' ')}
-                </span>
-              </td>
-              <td className="muted">
-                {cf.detected_by_content ? 'Content' : ''}{cf.detected_by_content && cf.detected_by_extension ? ' + ' : ''}{cf.detected_by_extension ? 'Ext' : ''}
-              </td>
-              <td className="muted">{formatBytes(cf.size_bytes)}</td>
-              <td className="muted">{cf.reason}</td>
-              <td>
-                <select
-                  className="select"
-                  style={{ height: 26, fontSize: 11.5 }}
-                  value={cf.decision}
-                  onChange={(e) => onDecisionChange(cf.repo_path, e.target.value)}
-                >
-                  <option value="pending_review">Pending</option>
-                  <option value="exclude">Exclude</option>
-                  <option value="include">Include</option>
-                  <option value="manual_approve">Approve Manually</option>
-                </select>
-              </td>
+      <div className="px-3.5 py-2 text-[11.5px] text-[var(--text-secondary)] bg-[rgba(59,130,246,0.05)] border-b border-[var(--border-subtle)] flex items-center gap-2">
+        <Lock size={12} className="text-[var(--accent)] shrink-0" />
+        Optional user-controlled filter. Originals remain untouched and private key contents are never shown.
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="gl-table">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Format</th>
+              <th>Classification</th>
+              <th>Encryption</th>
+              <th>Readable</th>
+              <th>Size</th>
+              <th>Publishing Action</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {findings.map((cf) => (
+              <tr key={cf.id}>
+                <td>
+                  <div className="font-mono-ui text-[12px]">{cf.repo_path}</div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-0.5">{cf.reason}</div>
+                  {cf.contains_private_key && (
+                    <div className="text-[11px] text-[#fca5a5] mt-0.5 font-medium">
+                      High-severity: Private key material detected
+                    </div>
+                  )}
+                </td>
+                <td className="text-[var(--text-secondary)] text-[12px]">{cf.detected_format || cf.extension || 'Unknown'}</td>
+                <td>
+                  <span className={`gl-badge ${cf.contains_private_key ? 'gl-badge-critical' : cf.severity === 'medium' ? 'gl-badge-warning' : ''}`}>
+                    {cf.category.replace(/_/g, ' ')}
+                  </span>
+                </td>
+                <td className="text-[var(--text-secondary)] text-[12px]">{cf.encryption_status || 'Undetermined'}</td>
+                <td className="text-[var(--text-secondary)] text-[12px]">{cf.content_readable ? 'Yes' : 'No'}</td>
+                <td className="text-[var(--text-muted)] font-mono-ui text-[11.5px]">{formatBytes(cf.size_bytes)}</td>
+                <td>
+                  <select
+                    className="gl-select !h-[26px] !text-[11.5px]"
+                    value={cf.decision}
+                    onChange={(e) => onDecisionChange(cf.repo_path, e.target.value)}
+                  >
+                    <option value="pending_review">Pending</option>
+                    <option value="exclude">Exclude</option>
+                    <option value="include">Include</option>
+                    <option value="manual_approve">Approve Manually</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

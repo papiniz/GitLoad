@@ -1,4 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import {
+  KeyRound,
+  LogOut,
+  RefreshCw,
+  Download,
+  Globe,
+  ShieldCheck,
+  Terminal,
+  CheckCircle2
+} from 'lucide-react';
 import { onEvent, rpc } from '../bridge/api';
 import type { Lang } from '../i18n';
 
@@ -59,18 +69,18 @@ export const SettingsView: React.FC<Props> = ({ lang, onLangChange, account, onA
     setErr(''); setMsg('');
     try {
       await rpc('auth.connect_gcm');
-      setMsg('Connected via local Git Credential Manager (stored in Windows Credential Manager).');
+      setMsg('Connected via local Git Credential Manager.');
       onAccountChanged();
     } catch (e) { setErr((e as Error).message); }
   };
 
   const connectToken = async () => {
     setErr(''); setMsg('');
-    const t = tokenInput;
-    setTokenInput(''); // immediately clear from UI memory
+    const tok = tokenInput;
+    setTokenInput('');
     try {
-      await rpc('auth.connect_token', { token: t });
-      setMsg('Connected and stored securely in Windows Credential Manager.');
+      await rpc('auth.connect_token', { token: tok });
+      setMsg('Token stored securely in Windows Credential Manager.');
       onAccountChanged();
     } catch (e) { setErr((e as Error).message); }
   };
@@ -103,137 +113,150 @@ export const SettingsView: React.FC<Props> = ({ lang, onLangChange, account, onA
 
   const installUpdate = async () => {
     setErr('');
-    try {
-      await rpc('updater.install');
-    } catch (e) { setErr((e as Error).message); }
+    try { await rpc('updater.install'); } catch (e) { setErr((e as Error).message); }
   };
 
   return (
-    <div className="col" style={{ gap: 12 }}>
-      {err && <div className="alert alert-danger">{err}</div>}
-      {msg && <div className="alert alert-success">{msg}</div>}
+    <div className="flex flex-col gap-4 max-w-[1160px]">
+      <div>
+        <h1 className="font-display text-[18px] font-semibold m-0">Settings</h1>
+        <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 mb-0">
+          GitHub authentication, preferences, signed updates, and diagnostics.
+        </p>
+      </div>
 
-      <div className="panel">
-        <div className="row-between" style={{ marginBottom: 8 }}>
-          <div className="panel-title">GitHub Account Authentication</div>
-          <span className={`badge ${account?.connected ? 'badge-success' : ''}`}>
+      {err && <div className="gl-alert gl-alert-danger">{err}</div>}
+      {msg && <div className="gl-alert gl-alert-success"><CheckCircle2 size={14} />{msg}</div>}
+
+      <section className="gl-surface p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-[13px] font-semibold">
+            <KeyRound size={15} className="text-[var(--accent)]" /> GitHub Authentication
+          </div>
+          <span className={`gl-badge ${account?.connected ? 'gl-badge-success' : ''}`}>
             {account?.connected ? `Connected: ${account.login}` : 'Not connected'}
           </span>
         </div>
 
         {account?.connected ? (
-          <div className="col">
-            <div className="muted">Scopes: <span className="mono">{account.scopes?.join(', ') || 'standard'}</span></div>
-            <div className="muted">Organizations: <span className="mono">{account.organizations?.join(', ') || 'none'}</span></div>
-            <div><button className="btn btn-danger" onClick={disconnect}>Disconnect</button></div>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div className="flex flex-col gap-1 text-[12px] text-[var(--text-secondary)]">
+              <div>Scopes: <span className="font-mono-ui text-[var(--text-primary)]">{account.scopes?.join(', ') || 'standard'}</span></div>
+              <div>Organizations: <span className="font-mono-ui text-[var(--text-primary)]">{account.organizations?.join(', ') || 'none'}</span></div>
+            </div>
+            <button className="gl-btn gl-btn-danger" onClick={disconnect}><LogOut size={13} /> Disconnect</button>
           </div>
         ) : (
-          <div className="col" style={{ gap: 10 }}>
-            <div className="row">
-              <button className="btn btn-primary" onClick={connectGcm}>Connect via Local Git Credential Manager</button>
-              <button className="btn" onClick={startDeviceFlow}>Start OAuth Device Flow</button>
-              <input className="input mono" placeholder="OAuth Client ID (for Device Flow)" value={clientId} onChange={(e) => setClientId(e.target.value)} style={{ width: 240 }} />
-              <button className="btn btn-sm" onClick={() => saveSettings({ oauth_client_id: clientId })}>Save Client ID</button>
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button className="gl-btn gl-btn-primary" onClick={connectGcm}>Connect via Git Credential Manager</button>
+              <button className="gl-btn" onClick={startDeviceFlow}>OAuth Device Flow</button>
+              <input className="gl-input font-mono-ui w-[220px]" placeholder="OAuth App Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+              <button className="gl-btn gl-btn-sm" onClick={() => saveSettings({ oauth_client_id: clientId })}>Save</button>
             </div>
             {deviceInfo && (
-              <div className="alert alert-info">
-                Enter code <strong className="mono">{deviceInfo.user_code}</strong> at <span className="mono">{deviceInfo.verification_uri}</span>. Waiting for authorization...
+              <div className="gl-alert gl-alert-info">
+                Enter code <strong className="font-mono-ui">{deviceInfo.user_code}</strong> at {deviceInfo.verification_uri}
               </div>
             )}
-            <div className="row">
+            <div className="flex items-center gap-2 flex-wrap">
               <input
                 type="password"
-                className="input mono"
-                placeholder="Or enter GitHub Personal Access Token (stored in Windows Credential Manager)"
+                className="gl-input font-mono-ui flex-1 min-w-[260px]"
+                placeholder="Personal Access Token (stored in Windows Credential Manager)"
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
-                style={{ width: 420 }}
               />
-              <button className="btn" onClick={connectToken} disabled={!tokenInput.trim()}>Connect Token</button>
+              <button className="gl-btn" onClick={connectToken} disabled={!tokenInput.trim()}>Connect Token</button>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="grid-2">
-        <div className="panel">
-          <div className="panel-title" style={{ marginBottom: 8 }}>Preferences</div>
-          <div className="col">
-            <div className="row-between">
-              <span>Language</span>
-              <select className="select" value={lang} onChange={(e) => { const l = e.target.value as Lang; onLangChange(l); saveSettings({ language: l }); }}>
-                <option value="en">English</option>
-                <option value="tr">Türkçe</option>
-                <option value="de">Deutsch</option>
-              </select>
-            </div>
-            <div className="row-between">
-              <span>Default Certificate Filter</span>
-              <select className="select" value={certDefault} onChange={(e) => { setCertDefault(e.target.value); saveSettings({ default_cert_mode: e.target.value }); }}>
-                <option value="manual_review">Manual review</option>
-                <option value="include_all">Include all</option>
-                <option value="exclude_private_keys_only">Exclude private keys only</option>
-                <option value="exclude_signing_certs">Exclude signing certs</option>
-                <option value="exclude_cert_bundles">Exclude cert bundles</option>
-                <option value="exclude_all">Exclude all</option>
-              </select>
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section className="gl-surface p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-[13px] font-semibold">
+            <Globe size={15} className="text-[var(--accent)]" /> Preferences
           </div>
-        </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[12.5px] text-[var(--text-secondary)]">Language</span>
+            <select className="gl-select" value={lang} onChange={(e) => { const l = e.target.value as Lang; onLangChange(l); saveSettings({ language: l }); }}>
+              <option value="en">English</option>
+              <option value="tr">Türkçe</option>
+              <option value="de">Deutsch</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[12.5px] text-[var(--text-secondary)]">Default Certificate Filter</span>
+            <select className="gl-select" value={certDefault} onChange={(e) => { setCertDefault(e.target.value); saveSettings({ default_cert_mode: e.target.value }); }}>
+              <option value="manual_review">Manual review</option>
+              <option value="include_all">Include all</option>
+              <option value="exclude_private_keys_only">Exclude private keys only</option>
+              <option value="exclude_signing_certs">Exclude signing certs</option>
+              <option value="exclude_cert_bundles">Exclude cert bundles</option>
+              <option value="exclude_all">Exclude all</option>
+            </select>
+          </div>
+        </section>
 
-        <div className="panel">
-          <div className="panel-title" style={{ marginBottom: 8 }}>GitHub Releases Auto-Updater</div>
-          <div className="col">
-            <div className="row-between">
-              <span>Installed Version</span>
-              <span className="mono">v{version}</span>
+        <section className="gl-surface p-4 flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-[13px] font-semibold">
+              <ShieldCheck size={15} className="text-[var(--accent)]" /> Releases &amp; Updates
             </div>
-            <div className="row-between">
-              <span>Update Channel</span>
-              <select className="select" value={channel} onChange={(e) => { setChannel(e.target.value); saveSettings({ update_channel: e.target.value }); }}>
-                <option value="stable">Stable</option>
-                <option value="prerelease">Pre-release</option>
-              </select>
-            </div>
-            <div className="row">
-              <input className="input mono" placeholder="Official repo owner (e.g. papiniz)" value={ownerSetting} onChange={(e) => setOwnerSetting(e.target.value)} style={{ flex: 1 }} />
-              <button className="btn btn-sm" onClick={() => saveSettings({ official_repo_owner: ownerSetting })}>Save</button>
-              <button className="btn btn-accent" onClick={checkUpdates}>Check Updates</button>
-            </div>
-            {updateInfo && (
-              <div className={`alert ${updateInfo.update_available ? 'alert-info' : 'alert-success'}`} style={{ marginBottom: 0 }}>
+            <span className="font-mono-ui text-[12px] text-[var(--text-muted)]">v{version}</span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[12.5px] text-[var(--text-secondary)]">Channel</span>
+            <select className="gl-select" value={channel} onChange={(e) => { setChannel(e.target.value); saveSettings({ update_channel: e.target.value }); }}>
+              <option value="stable">Stable</option>
+              <option value="prerelease">Pre-release</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <input className="gl-input font-mono-ui flex-1" placeholder="Owner (e.g. papiniz)" value={ownerSetting} onChange={(e) => setOwnerSetting(e.target.value)} />
+            <button className="gl-btn gl-btn-sm" onClick={() => saveSettings({ official_repo_owner: ownerSetting })}>Save</button>
+            <button className="gl-btn gl-btn-primary" onClick={checkUpdates}><RefreshCw size={13} /> Check</button>
+          </div>
+          {updateInfo && (
+            <div className={`gl-alert ${updateInfo.update_available ? 'gl-alert-info' : 'gl-alert-success'} justify-between`}>
+              <span>
                 {updateInfo.update_available
                   ? `Update available: ${updateInfo.latest.tag_name}`
-                  : updateInfo.offline ? 'GitHub unreachable (offline).' : (updateInfo.error || 'You are on the latest version.')}
-                {updateInfo.update_available && (
-                  <button className="btn btn-sm btn-primary" style={{ marginLeft: 10 }} onClick={installUpdate}>
-                    Update Now
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+                  : updateInfo.offline ? 'GitHub unreachable (offline).' : (updateInfo.error || 'Up to date.')}
+              </span>
+              {updateInfo.update_available && (
+                <button className="gl-btn gl-btn-sm gl-btn-primary" onClick={installUpdate}><Download size={12} /> Install</button>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
-      <div className="panel">
-        <div className="row-between" style={{ marginBottom: 8 }}>
-          <div className="panel-title">Diagnostics Log (Secrets Redacted)</div>
-          <button className="btn btn-sm" onClick={() => rpc<typeof logs>('diagnostics.logs').then(setLogs)}>Refresh</button>
+      <section className="gl-surface overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+          <div className="flex items-center gap-2 text-[13px] font-semibold">
+            <Terminal size={14} className="text-[var(--text-muted)]" /> Diagnostics Log (Secrets Redacted)
+          </div>
+          <button className="gl-btn gl-btn-sm" onClick={() => rpc<typeof logs>('diagnostics.logs').then(setLogs)}>
+            <RefreshCw size={12} /> Refresh
+          </button>
         </div>
-        <div className="diff-container" style={{ maxHeight: 200 }}>
+        <div className="gl-diff max-h-[200px] border-0 rounded-none selectable">
           {logs.map((l, i) => (
-            <div key={i} className="diff-line ctx">
-              <span className="dim" style={{ marginRight: 8 }}>{l.timestamp}</span>
-              <span style={{ marginRight: 8, color: l.level === 'ERROR' ? '#ff7b72' : l.level === 'WARN' ? '#e3b341' : '#79c0ff' }}>[{l.level}]</span>
+            <div key={i} className="gl-diff-line ctx">
+              <span className="text-[var(--text-muted)] mr-2">{l.timestamp}</span>
+              <span className="mr-2" style={{ color: l.level === 'ERROR' ? '#fca5a5' : l.level === 'WARN' ? '#fcd34d' : '#93c5fd' }}>
+                [{l.level}]
+              </span>
               <span>[{l.category}] {l.message}</span>
             </div>
           ))}
         </div>
-      </div>
+      </section>
 
-      <div className="panel">
-        <div className="muted">GitLoad v{version} — Developer: papiniz — Attribution: <strong>papiniz also here</strong></div>
+      <div className="text-[11.5px] text-[var(--text-muted)]">
+        GitLoad v{version} — developed by papiniz
       </div>
     </div>
   );

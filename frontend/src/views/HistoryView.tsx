@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { RefreshCw, ExternalLink, History } from 'lucide-react';
 import { formatBytes, rpc } from '../bridge/api';
+import { EmptyState } from '../components/ui/EmptyState';
 
 interface HistoryItem {
   id: number;
@@ -34,66 +36,78 @@ export const HistoryView: React.FC = () => {
   useEffect(() => { load(); }, []);
 
   return (
-    <div className="col" style={{ gap: 12 }}>
-      <div className="panel">
-        <div className="row-between">
-          <div className="panel-title">Publishing History ({items.length})</div>
-          <button className="btn btn-sm" onClick={load}>Refresh</button>
+    <div className="flex flex-col gap-4 max-w-[1280px]">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="font-display text-[18px] font-semibold m-0">Upload History</h1>
+          <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 mb-0">
+            Local SQLite log of verified GitHub publishing operations.
+          </p>
         </div>
+        <button className="gl-btn" onClick={load}><RefreshCw size={13} /> Refresh</button>
       </div>
 
-      <div className="panel">
+      <div className="gl-surface overflow-hidden">
         {items.length === 0 ? (
-          <div className="muted">No publishing operations recorded yet.</div>
+          <EmptyState
+            icon={<History size={18} />}
+            title="No publishing history"
+            description="Completed uploads will appear here with commit metadata and security actions."
+          />
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Repository</th>
-                <th>Branch</th>
-                <th>Mode</th>
-                <th>Commit</th>
-                <th>Added / Mod / Rem / Excl</th>
-                <th>Security</th>
-                <th>Size</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((h) => (
-                <tr key={h.id} onClick={() => setSelected(h)} style={{ cursor: 'pointer' }}>
-                  <td className="muted">{h.timestamp.replace('T', ' ').replace('Z', '')}</td>
-                  <td className="mono">{h.owner}/{h.repo}</td>
-                  <td className="mono muted">{h.branch}</td>
-                  <td className="muted">{h.upload_mode}</td>
-                  <td className="mono">{h.commit_sha?.slice(0, 7)}</td>
-                  <td className="muted">{h.files_added} / {h.files_modified} / {h.files_removed} / {h.files_excluded}</td>
-                  <td><span className="badge badge-accent">{h.security_changes}</span></td>
-                  <td className="muted">{formatBytes(h.final_size)}</td>
-                  <td><span className={`badge ${h.status === 'success' ? 'badge-success' : 'badge-danger'}`}>{h.status}</span></td>
-                  <td>
-                    {h.commit_url && (
-                      <button className="btn btn-sm" onClick={(e) => { e.stopPropagation(); rpc('shell.open_url', { url: h.commit_url }); }}>
-                        GitHub
-                      </button>
-                    )}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="gl-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Repository</th>
+                  <th>Branch</th>
+                  <th>Mode</th>
+                  <th>Commit</th>
+                  <th>+ / ~ / - / Excl</th>
+                  <th>Sanitized</th>
+                  <th>Size</th>
+                  <th>Status</th>
+                  <th></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {items.map((h) => (
+                  <tr
+                    key={h.id}
+                    data-selected={selected?.id === h.id ? 'true' : undefined}
+                    onClick={() => setSelected(h)}
+                    className="cursor-pointer"
+                  >
+                    <td className="text-[var(--text-muted)] text-[11.5px]">{h.timestamp.replace('T', ' ').slice(0, 16)}</td>
+                    <td className="font-mono-ui">{h.owner}/{h.repo}</td>
+                    <td className="font-mono-ui text-[var(--text-muted)]">{h.branch}</td>
+                    <td className="text-[var(--text-secondary)] text-[11.5px]">{h.upload_mode.replace(/_/g, ' ')}</td>
+                    <td className="font-mono-ui text-[var(--text-secondary)]">{h.commit_sha?.slice(0, 7)}</td>
+                    <td className="font-mono-ui text-[11.5px] text-[var(--text-muted)]">{h.files_added} / {h.files_modified} / {h.files_removed} / {h.files_excluded}</td>
+                    <td><span className="gl-badge gl-badge-accent">{h.security_changes}</span></td>
+                    <td className="font-mono-ui text-[11.5px] text-[var(--text-muted)]">{formatBytes(h.final_size)}</td>
+                    <td><span className={`gl-badge ${h.status === 'success' ? 'gl-badge-success' : 'gl-badge-danger'}`}>{h.status}</span></td>
+                    <td>
+                      {h.commit_url && (
+                        <button className="gl-btn gl-btn-sm" onClick={(e) => { e.stopPropagation(); rpc('shell.open_url', { url: h.commit_url }); }}>
+                          <ExternalLink size={12} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
       {selected && (
-        <div className="panel">
-          <div className="panel-title">Operation Details</div>
-          <div className="muted" style={{ marginTop: 6 }}>
-            Message: <span style={{ color: '#e6edf3' }}>{selected.commit_message}</span>
-          </div>
-          <div className="mono muted" style={{ marginTop: 4 }}>SHA: {selected.commit_sha}</div>
+        <div className="gl-surface p-4 flex flex-col gap-1">
+          <div className="text-[12.5px] font-semibold">Selected Operation</div>
+          <div className="text-[12.5px] text-[var(--text-primary)]">{selected.commit_message}</div>
+          <div className="font-mono-ui text-[11.5px] text-[var(--text-muted)] selectable">SHA: {selected.commit_sha}</div>
         </div>
       )}
     </div>

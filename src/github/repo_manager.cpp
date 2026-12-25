@@ -2,6 +2,7 @@
 #include "core/crypto_utils.h"
 #include "core/http_client.h"
 #include "core/path_utils.h"
+#include "diagnostics/logger.h"
 
 #include <algorithm>
 
@@ -26,6 +27,11 @@ static std::string jstr(const nlohmann::json& j, const char* k, const std::strin
     return def;
 }
 
+static bool jbool(const nlohmann::json& j, const char* k, bool def = false) {
+    if (j.contains(k) && j[k].is_boolean()) return j[k].get<bool>();
+    return def;
+}
+
 static RepoInfo parse_repo(const nlohmann::json& j) {
     RepoInfo r;
     r.name = jstr(j, "name");
@@ -34,7 +40,7 @@ static RepoInfo parse_repo(const nlohmann::json& j) {
         r.owner = jstr(j["owner"], "login");
     }
     r.description = jstr(j, "description");
-    r.is_private = j.contains("private") && j["private"].is_boolean() ? j["private"].get<bool>() : false;
+    r.is_private = jbool(j, "private", false);
     r.default_branch = jstr(j, "default_branch", "main");
     r.updated_at = jstr(j, "updated_at");
     r.html_url = jstr(j, "html_url");
@@ -43,7 +49,20 @@ static RepoInfo parse_repo(const nlohmann::json& j) {
     r.stargazers_count = j.contains("stargazers_count") && j["stargazers_count"].is_number() ? j["stargazers_count"].get<int>() : 0;
     r.size_kb = j.contains("size") && j["size"].is_number() ? j["size"].get<uint64_t>() : 0ULL;
     r.is_empty = (r.size_kb == 0);
+    if (j.contains("permissions") && j["permissions"].is_object()) {
+        r.permissions_admin = jbool(j["permissions"], "admin", false);
+        r.permissions_push = jbool(j["permissions"], "push", false);
+    }
     return r;
+}
+
+static std::string extract_api_error(const core::HttpResponse& resp) {
+    try {
+        auto j = nlohmann::json::parse(resp.body);
+        std::string msg = jstr(j, "message");
+        if (!msg.empty()) return msg;
+    } catch (...) {}
+    return resp.error.empty() ? ("HTTP " + std::to_string(resp.status_code)) : resp.error;
 }
 
 std::vector<RepoInfo> RepoManager::list_repositories(std::string* out_error, int max_pages) {
@@ -61,7 +80,7 @@ std::vector<RepoInfo> RepoManager::list_repositories(std::string* out_error, int
         req.allow_http_loopback = auth_.allow_http_loopback();
         auto resp = core::HttpClient::request(req);
         if (!resp.ok()) {
-            if (out_error) *out_error = resp.error.empty() ? ("HTTP " + std::to_string(resp.status_code)) : resp.error;
+            if (out_error) *out_error = extract_api_error(resp);
             break;
         }
         try {
@@ -123,12 +142,7 @@ RepoResult RepoManager::create_repository(const CreateRepoRequest& creq) {
     auto resp = core::HttpClient::request(req);
     out.status_code = resp.status_code;
     if (!resp.ok()) {
-        try {
-            auto j = nlohmann::json::parse(resp.body);
-            out.error = j.value("message", "HTTP " + std::to_string(resp.status_code));
-        } catch (...) {
-            out.error = resp.error.empty() ? ("HTTP " + std::to_string(resp.status_code)) : resp.error;
-        }
+        out.error = extract_api_error(resp);
         return out;
     }
     try {
@@ -137,6 +151,125 @@ RepoResult RepoManager::create_repository(const CreateRepoRequest& creq) {
     } catch (...) {
         out.error = "Failed to parse created repository response.";
     }
+    return out;
+}
+
+RepoMutationResult RepoManager::update_repository_visibility(const std::string& owner, const std::string& repo, bool make_private) {
+    RepoMutationResult out;
+    if (owner.empty() || repo.empty()) {
+        out.error = "Repository owner and name are required.";
+        return out;
+    }
+    core::HttpRequestOptions req;
+    req.method = "PATCH";
+    req.url = auth_.api_base() + "/repos/" + core::HttpClient::url_encode(owner) + "/" + core::HttpClient::url_encode(repo);
+    req.headers = headers();
+    req.body = nlohmann::json({{"private", make_private}}).dump();
+    req.allow_http_loopback = auth_.allow_http_loopback();
+    auto resp = core::HttpClient::request(req);
+    out.status_code = resp.status_code;
+    if (!resp.ok()) {
+        out.error = extract_api_error(resp);
+        return out;
+    }
+    int verify_status = 0;
+    auto verified = get_repository(owner, repo, &verify_status);
+    if (!verified) {
+        out.error = "Visibility update sent, but post-update verification failed (HTTP " + std::to_string(verify_status) + ").";
+        return out;
+    }
+    if (verified->is_private != make_private) {
+        out.error = "GitHub returned an unexpected visibility state after update.";
+        return out;
+    }
+    out.repo = *verified;
+    out.verified = true;
+    out.ok = true;
+    diagnostics::Logger::instance().info("repo", "Updated visibility for " + owner + "/" + repo + " private=" + (make_private ? "true" : "false"));
+    return out;
+}
+
+RepoMutationResult RepoManager::update_repository_settings(const std::string& owner, const std::string& repo,
+                                                           const std::string& description, const std::string& default_branch) {
+    RepoMutationResult out;
+    if (owner.empty() || repo.empty()) {
+        out.error = "Repository owner and name are required.";
+        return out;
+    }
+    nlohmann::json body = {{"description", description}};
+    if (!path_utils::trim(default_branch).empty()) {
+        body["default_branch"] = path_utils::trim(default_branch);
+    }
+    core::HttpRequestOptions req;
+    req.method = "PATCH";
+    req.url = auth_.api_base() + "/repos/" + core::HttpClient::url_encode(owner) + "/" + core::HttpClient::url_encode(repo);
+    req.headers = headers();
+    req.body = body.dump();
+    req.allow_http_loopback = auth_.allow_http_loopback();
+    auto resp = core::HttpClient::request(req);
+    out.status_code = resp.status_code;
+    if (!resp.ok()) {
+        out.error = extract_api_error(resp);
+        return out;
+    }
+    auto verified = get_repository(owner, repo);
+    if (!verified) {
+        out.error = "Repository updated, but verification fetch failed.";
+        return out;
+    }
+    out.repo = *verified;
+    out.verified = true;
+    out.ok = true;
+    return out;
+}
+
+DeleteRepoResult RepoManager::delete_repository(const std::string& owner, const std::string& repo,
+                                                  const std::string& typed_confirmation) {
+    DeleteRepoResult out;
+    const std::string expected = owner + "/" + repo;
+    if (owner.empty() || repo.empty() || path_utils::trim(typed_confirmation) != expected) {
+        out.error = "Confirmation mismatch. Type exact repository name: " + expected;
+        return out;
+    }
+
+    auto acct = auth_.inspect_session();
+    if (!acct.connected) {
+        out.error = acct.error.empty() ? "Not authenticated with GitHub." : acct.error;
+        return out;
+    }
+    if (!acct.scopes.empty()) {
+        bool has_delete = std::find(acct.scopes.begin(), acct.scopes.end(), "delete_repo") != acct.scopes.end();
+        if (!has_delete) {
+            out.missing_permission = true;
+            out.error = "Current GitHub token lacks the 'delete_repo' permission scope. Grant 'delete_repo' to delete repositories.";
+            return out;
+        }
+    }
+
+    core::HttpRequestOptions req;
+    req.method = "DELETE";
+    req.url = auth_.api_base() + "/repos/" + core::HttpClient::url_encode(owner) + "/" + core::HttpClient::url_encode(repo);
+    req.headers = headers();
+    req.allow_http_loopback = auth_.allow_http_loopback();
+    auto resp = core::HttpClient::request(req);
+    out.status_code = resp.status_code;
+    if (!resp.ok() && resp.status_code != 204) {
+        if (resp.status_code == 403 || resp.status_code == 401) {
+            out.missing_permission = true;
+        }
+        out.error = extract_api_error(resp);
+        return out;
+    }
+
+    int verify_status = 0;
+    auto still_there = get_repository(owner, repo, &verify_status);
+    if (!still_there && verify_status == 404) {
+        out.verified_deleted = true;
+        out.ok = true;
+        diagnostics::Logger::instance().warn("repo", "Permanently deleted repository " + expected);
+        return out;
+    }
+    out.error = "Delete request completed, but repository state could not be confirmed as removed (HTTP " + std::to_string(verify_status) + ").";
     return out;
 }
 
@@ -149,7 +282,7 @@ std::vector<BranchInfo> RepoManager::list_branches(const std::string& owner, con
     req.allow_http_loopback = auth_.allow_http_loopback();
     auto resp = core::HttpClient::request(req);
     if (!resp.ok()) {
-        if (out_error) *out_error = resp.error.empty() ? ("HTTP " + std::to_string(resp.status_code)) : resp.error;
+        if (out_error) *out_error = extract_api_error(resp);
         return out;
     }
     try {
@@ -157,16 +290,60 @@ std::vector<BranchInfo> RepoManager::list_branches(const std::string& owner, con
         if (arr.is_array()) {
             for (const auto& j : arr) {
                 BranchInfo b;
-                b.name = j.value("name", "");
+                b.name = jstr(j, "name");
                 if (j.contains("commit") && j["commit"].is_object()) {
-                    b.commit_sha = j["commit"].value("sha", "");
+                    b.commit_sha = jstr(j["commit"], "sha");
                 }
-                b.is_protected = j.value("protected", false);
+                b.is_protected = jbool(j, "protected", false);
                 out.push_back(std::move(b));
             }
         }
     } catch (...) {
         if (out_error) *out_error = "Failed to parse branches.";
+    }
+    return out;
+}
+
+std::vector<CommitInfo> RepoManager::list_commits(const std::string& owner, const std::string& repo,
+                                                  const std::string& branch, int per_page, std::string* out_error) {
+    std::vector<CommitInfo> out;
+    core::HttpRequestOptions req;
+    req.method = "GET";
+    req.url = auth_.api_base() + "/repos/" + core::HttpClient::url_encode(owner) + "/" +
+              core::HttpClient::url_encode(repo) + "/commits?sha=" + core::HttpClient::url_encode(branch) +
+              "&per_page=" + std::to_string(std::clamp(per_page, 1, 100));
+    req.headers = headers();
+    req.allow_http_loopback = auth_.allow_http_loopback();
+    auto resp = core::HttpClient::request(req);
+    if (!resp.ok()) {
+        if (resp.status_code != 409 && out_error) {
+            *out_error = extract_api_error(resp);
+        }
+        return out;
+    }
+    try {
+        auto arr = nlohmann::json::parse(resp.body);
+        if (arr.is_array()) {
+            for (const auto& item : arr) {
+                CommitInfo c;
+                c.sha = jstr(item, "sha");
+                c.html_url = jstr(item, "html_url");
+                if (item.contains("commit") && item["commit"].is_object()) {
+                    const auto& co = item["commit"];
+                    c.message = jstr(co, "message");
+                    if (co.contains("author") && co["author"].is_object()) {
+                        c.author_name = jstr(co["author"], "name");
+                        c.date = jstr(co["author"], "date");
+                    }
+                }
+                if (c.author_name.empty() && item.contains("author") && item["author"].is_object()) {
+                    c.author_name = jstr(item["author"], "login");
+                }
+                out.push_back(std::move(c));
+            }
+        }
+    } catch (...) {
+        if (out_error) *out_error = "Failed to parse commits.";
     }
     return out;
 }
@@ -185,7 +362,7 @@ std::optional<std::string> RepoManager::get_branch_head_sha(const std::string& o
     try {
         auto j = nlohmann::json::parse(resp.body);
         if (j.contains("object") && j["object"].is_object()) {
-            std::string sha = j["object"].value("sha", "");
+            std::string sha = jstr(j["object"], "sha");
             if (!sha.empty()) return sha;
         }
     } catch (...) {}
@@ -207,7 +384,6 @@ RemoteTreeSnapshot RepoManager::fetch_recursive_tree(const std::string& owner, c
     }
     snap.head_sha = *head;
 
-    // Resolve commit -> tree SHA
     core::HttpRequestOptions creq;
     creq.method = "GET";
     creq.url = auth_.api_base() + "/repos/" + core::HttpClient::url_encode(owner) + "/" +
@@ -221,7 +397,9 @@ RemoteTreeSnapshot RepoManager::fetch_recursive_tree(const std::string& owner, c
     }
     try {
         auto cj = nlohmann::json::parse(cresp.body);
-        snap.tree_sha = cj.value("tree", nlohmann::json::object()).value("sha", "");
+        if (cj.contains("tree") && cj["tree"].is_object()) {
+            snap.tree_sha = jstr(cj["tree"], "sha");
+        }
     } catch (...) {
         snap.error = "Invalid commit metadata response.";
         return snap;
@@ -245,15 +423,15 @@ RemoteTreeSnapshot RepoManager::fetch_recursive_tree(const std::string& owner, c
     }
     try {
         auto tj = nlohmann::json::parse(tresp.body);
-        snap.truncated = tj.value("truncated", false);
+        snap.truncated = jbool(tj, "truncated", false);
         if (tj.contains("tree") && tj["tree"].is_array()) {
             for (const auto& item : tj["tree"]) {
                 TreeEntry e;
-                e.path = item.value("path", "");
-                e.mode = item.value("mode", "100644");
-                e.type = item.value("type", "blob");
-                e.sha = item.value("sha", "");
-                e.size = item.value("size", 0ULL);
+                e.path = jstr(item, "path");
+                e.mode = jstr(item, "mode", "100644");
+                e.type = jstr(item, "type", "blob");
+                e.sha = jstr(item, "sha");
+                e.size = item.contains("size") && item["size"].is_number() ? item["size"].get<uint64_t>() : 0ULL;
                 snap.entries.push_back(std::move(e));
             }
         }
@@ -277,7 +455,7 @@ std::optional<std::string> RepoManager::fetch_file_content(const std::string& ow
     if (!resp.ok()) return std::nullopt;
     try {
         auto j = nlohmann::json::parse(resp.body);
-        if (j.value("encoding", "") == "base64" && j.contains("content")) {
+        if (jstr(j, "encoding") == "base64" && j.contains("content") && j["content"].is_string()) {
             std::string b64 = j["content"].get<std::string>();
             b64.erase(std::remove_if(b64.begin(), b64.end(), [](char c) { return c == '\n' || c == '\r'; }), b64.end());
             auto decoded = crypto::base64_decode(b64);
@@ -323,7 +501,7 @@ std::vector<nlohmann::json> RepoManager::list_licenses() {
         auto arr = nlohmann::json::parse(resp.body);
         if (arr.is_array()) {
             for (const auto& v : arr) {
-                out.push_back({{"key", v.value("key", "")}, {"name", v.value("name", "")}});
+                out.push_back({{"key", jstr(v, "key")}, {"name", jstr(v, "name")}});
             }
         }
     } catch (...) {}
@@ -344,7 +522,9 @@ nlohmann::json RepoManager::repo_to_json(const RepoInfo& r) {
         {"clone_url", r.clone_url},
         {"language", r.language},
         {"stargazers_count", r.stargazers_count},
-        {"size_kb", r.size_kb}
+        {"size_kb", r.size_kb},
+        {"permissions_admin", r.permissions_admin},
+        {"permissions_push", r.permissions_push}
     };
 }
 
@@ -353,6 +533,16 @@ nlohmann::json RepoManager::branch_to_json(const BranchInfo& b) {
         {"name", b.name},
         {"commit_sha", b.commit_sha},
         {"protected", b.is_protected}
+    };
+}
+
+nlohmann::json RepoManager::commit_to_json(const CommitInfo& c) {
+    return {
+        {"sha", c.sha},
+        {"message", c.message},
+        {"author_name", c.author_name},
+        {"date", c.date},
+        {"html_url", c.html_url}
     };
 }
 

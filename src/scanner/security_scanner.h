@@ -15,9 +15,13 @@ enum class FindingCategory {
     Secret,
     SensitiveFile,
     Privacy,
+    NetworkInfra,
+    DangerousConfig,
+    BuildArtifact,
     UnnecessaryFile,
     Archive,
     Binary,
+    CustomRule,
     Symlink,
     Oversized
 };
@@ -41,21 +45,39 @@ enum class FilePurpose {
     Unknown
 };
 
+enum class BuildArtifactKind {
+    None,
+    DistributableBinary,
+    Installer,
+    RuntimeDependency,
+    BuildLog,
+    DebugSymbol,
+    CompilerIntermediate,
+    TempFile,
+    BuildCache
+};
+
 struct SecurityFinding {
     std::string id;
     std::string local_path;
     std::string repo_path;
+    std::string file_name;
     FindingCategory category = FindingCategory::Secret;
     Severity severity = Severity::Medium;
-    std::string confidence; // high | medium | low
+    std::string confidence;
+    std::string confidence_label;
+    std::string detection_method;
     std::string rule_name;
     std::string description;
+    std::string classification_reason;
+    std::string recommended_action_text;
+    std::string upload_status = "pending";
     int line = 0;
     int column = 0;
     std::string redacted_snippet;
-    std::string suggested_action; // exclude | replace_secret | remove_line | review | use_lfs
+    std::string suggested_action;
     std::string suggested_placeholder;
-    std::string raw_match_sha256; // internal identifier for sanitizer replacement without leaking secret to UI
+    std::string raw_match_sha256;
 };
 
 struct FileScanMeta {
@@ -68,6 +90,7 @@ struct FileScanMeta {
     bool is_archive = false;
     bool is_broken_symlink = false;
     FilePurpose purpose = FilePurpose::RequiredSource;
+    BuildArtifactKind build_kind = BuildArtifactKind::None;
     std::string purpose_reason;
     std::string sha256;
     std::string duplicate_of;
@@ -79,9 +102,16 @@ struct ScanReport {
     std::vector<CertFinding> cert_findings;
     CertSummary cert_summary;
     std::vector<std::string> warnings;
+    std::vector<std::string> unsupported_types;
+    std::vector<std::string> scan_errors;
     std::string inferred_project_type;
     uint64_t total_size_bytes = 0;
     bool inside_git_repo = false;
+    int64_t duration_ms = 0;
+    int files_inspected = 0;
+    int files_skipped = 0;
+    int files_requiring_review = 0;
+    double coverage_percent = 100.0;
     int critical_count = 0;
     int high_count = 0;
     int medium_count = 0;
@@ -94,6 +124,7 @@ public:
     static std::string category_to_string(FindingCategory c);
     static std::string severity_to_string(Severity s);
     static std::string purpose_to_string(FilePurpose p);
+    static std::string build_kind_to_string(BuildArtifactKind k);
 
     static ScanReport scan_discovery(
         const DiscoveryResult& disc,
@@ -115,4 +146,4 @@ public:
     static nlohmann::json report_to_json(const ScanReport& r);
 };
 
-} // namespace gitload::scanner
+}

@@ -17,37 +17,69 @@ static const std::vector<BadgeDef>& all_badges() {
         {"java", "Java", "openjdk", "ED8B00", "language", "https://openjdk.org/"},
         {"kotlin", "Kotlin", "kotlin", "7F52FF", "language", "https://kotlinlang.org/"},
         {"swift", "Swift", "swift", "F05138", "language", "https://swift.org/"},
+        {"ruby", "Ruby", "ruby", "CC342D", "language", "https://www.ruby-lang.org/"},
+        {"php", "PHP", "php", "777BB4", "language", "https://www.php.net/"},
+        {"dart", "Dart", "dart", "0175C2", "language", "https://dart.dev/"},
         {"lua", "Lua", "lua", "2C2D72", "language", "https://www.lua.org/"},
         {"react", "React", "react", "61DAFB", "framework", "https://react.dev/"},
         {"nextjs", "Next.js", "nextdotjs", "000000", "framework", "https://nextjs.org/"},
         {"vue", "Vue.js", "vuedotjs", "4FC08D", "framework", "https://vuejs.org/"},
+        {"angular", "Angular", "angular", "DD0031", "framework", "https://angular.dev/"},
         {"svelte", "Svelte", "svelte", "FF3E00", "framework", "https://svelte.dev/"},
         {"nodejs", "Node.js", "nodedotjs", "339933", "framework", "https://nodejs.org/"},
+        {"express", "Express", "express", "000000", "framework", "https://expressjs.com/"},
         {"fastapi", "FastAPI", "fastapi", "009688", "framework", "https://fastapi.tiangolo.com/"},
         {"django", "Django", "django", "092E20", "framework", "https://www.djangoproject.com/"},
+        {"flask", "Flask", "flask", "000000", "framework", "https://flask.palletsprojects.com/"},
+        {"tailwindcss", "Tailwind CSS", "tailwindcss", "06B6D4", "framework", "https://tailwindcss.com/"},
         {"qt", "Qt", "qt", "41CD52", "framework", "https://www.qt.io/"},
-        {"windows", "Windows 10/11", "windows", "0078D4", "platform", "https://www.microsoft.com/windows"},
-        {"linux", "Linux", "linux", "FCC624", "platform", "https://www.kernel.org/"},
-        {"macos", "macOS", "apple", "000000", "platform", "https://www.apple.com/macos/"},
+        {"electron", "Electron", "electron", "47848F", "framework", "https://www.electronjs.org/"},
+        {"flutter", "Flutter", "flutter", "02569B", "framework", "https://flutter.dev/"},
+        {"windows", "Windows", "windows", "0078D4", "os", "https://www.microsoft.com/windows"},
+        {"linux", "Linux", "linux", "FCC624", "os", "https://www.kernel.org/"},
+        {"macos", "macOS", "apple", "000000", "os", "https://www.apple.com/macos/"},
+        {"ubuntu", "Ubuntu", "ubuntu", "E95420", "os", "https://ubuntu.com/"},
         {"android", "Android", "android", "3DDC84", "platform", "https://developer.android.com/"},
-        {"docker", "Docker", "docker", "2496ED", "tool", "https://www.docker.com/"},
-        {"kubernetes", "Kubernetes", "kubernetes", "326CE5", "tool", "https://kubernetes.io/"},
-        {"cmake", "CMake", "cmake", "064F8C", "tool", "https://cmake.org/"},
-        {"vite", "Vite", "vite", "646CFF", "tool", "https://vitejs.dev/"},
-        {"git", "Git", "git", "F05032", "tool", "https://git-scm.com/"},
-        {"github", "GitHub", "github", "181717", "tool", "https://github.com/"},
-        {"github-actions", "GitHub Actions", "githubactions", "2088FF", "tool", "https://github.com/features/actions"},
+        {"ios", "iOS", "ios", "000000", "platform", "https://developer.apple.com/ios/"},
+        {"web", "Web", "googlechrome", "4285F4", "platform", ""},
+        {"docker", "Docker", "docker", "2496ED", "platform", "https://www.docker.com/"},
+        {"kubernetes", "Kubernetes", "kubernetes", "326CE5", "platform", "https://kubernetes.io/"},
         {"sqlite", "SQLite", "sqlite", "003B57", "database", "https://www.sqlite.org/"},
         {"postgres", "PostgreSQL", "postgresql", "4169E1", "database", "https://www.postgresql.org/"},
+        {"mysql", "MySQL", "mysql", "4479A1", "database", "https://www.mysql.com/"},
         {"redis", "Redis", "redis", "DC382D", "database", "https://redis.io/"},
         {"mongodb", "MongoDB", "mongodb", "47A248", "database", "https://www.mongodb.com/"},
-        {"mysql", "MySQL", "mysql", "4479A1", "database", "https://www.mysql.com/"},
+        {"supabase", "Supabase", "supabase", "3ECF8E", "database", "https://supabase.com/"},
+        {"aws", "AWS", "amazonwebservices", "232F3E", "cloud", "https://aws.amazon.com/"},
+        {"gcp", "Google Cloud", "googlecloud", "4285F4", "cloud", "https://cloud.google.com/"},
+        {"azure", "Azure", "microsoftazure", "0078D4", "cloud", "https://azure.microsoft.com/"},
+        {"cloudflare", "Cloudflare", "cloudflare", "F38020", "cloud", "https://www.cloudflare.com/"},
+        {"vercel", "Vercel", "vercel", "000000", "cloud", "https://vercel.com/"},
+        {"firebase", "Firebase", "firebase", "DD2C00", "cloud", "https://firebase.google.com/"},
+        {"cmake", "CMake", "cmake", "064F8C", "build", "https://cmake.org/"},
+        {"vite", "Vite", "vite", "646CFF", "build", "https://vitejs.dev/"},
+        {"webpack", "Webpack", "webpack", "8DD6F9", "build", "https://webpack.js.org/"},
+        {"gradle", "Gradle", "gradle", "02303A", "build", "https://gradle.org/"},
+        {"github-actions", "GitHub Actions", "githubactions", "2088FF", "build", "https://github.com/features/actions"},
+        {"git", "Git", "git", "F05032", "tool", "https://git-scm.com/"},
+        {"github", "GitHub", "github", "181717", "tool", "https://github.com/"},
+        {"vscode", "VS Code", "visualstudiocode", "007ACC", "tool", "https://code.visualstudio.com/"},
+        {"nginx", "NGINX", "nginx", "009639", "tool", "https://nginx.org/"},
+        {"graphql", "GraphQL", "graphql", "E10098", "tool", "https://graphql.org/"},
+        {"npm", "npm", "npm", "CB3837", "package_manager", "https://www.npmjs.com/"},
+        {"pnpm", "pnpm", "pnpm", "F69220", "package_manager", "https://pnpm.io/"},
+        {"yarn", "Yarn", "yarn", "2C8EBB", "package_manager", "https://yarnpkg.com/"},
+        {"pypi", "PyPI", "pypi", "3775A9", "package_manager", "https://pypi.org/"},
+        {"cargo", "Cargo", "rust", "DEA584", "package_manager", "https://crates.io/"},
+        {"nuget", "NuGet", "nuget", "004880", "package_manager", "https://www.nuget.org/"},
         {"build-passing", "build", "githubactions", "238636", "status", ""},
         {"version", "release", "github", "2F81F7", "status", ""},
         {"security", "security", "letsencrypt", "238636", "status", ""},
+        {"status-active", "status", "", "238636", "status", ""},
         {"license-mit", "license", "opensourceinitiative", "2F81F7", "license", "LICENSE"},
         {"license-apache", "license", "apache", "D22128", "license", "LICENSE"},
-        {"license-gpl", "license", "gnu", "A42E2B", "license", "LICENSE"}
+        {"license-gpl", "license", "gnu", "A42E2B", "license", "LICENSE"},
+        {"license-bsd", "license", "freebsd", "AB2B28", "license", "LICENSE"}
     };
     return kBadges;
 }
@@ -73,9 +105,29 @@ static std::string shields_escape(const std::string& s) {
         if (c == '-') out += "--";
         else if (c == '_') out += "__";
         else if (c == ' ') out += "%20";
+        else if (c == '#') out += "%23";
+        else if (c == '+') out += "%2B";
         else out.push_back(c);
     }
     return out;
+}
+
+static std::string normalize_hex_color(const std::string& raw) {
+    std::string c = path_utils::trim(raw);
+    if (!c.empty() && c.front() == '#') c.erase(c.begin());
+    if (c.size() != 3 && c.size() != 6) return "2F81F7";
+    for (char ch : c) {
+        bool ok = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+        if (!ok) return "2F81F7";
+    }
+    return c;
+}
+
+static std::string normalize_style(const std::string& raw) {
+    if (raw == "flat" || raw == "flat-square" || raw == "for-the-badge" || raw == "plastic" || raw == "social") {
+        return raw;
+    }
+    return "flat-square";
 }
 
 std::string ReadmeEngine::build_badge_markdown(const std::string& label,
@@ -84,35 +136,41 @@ std::string ReadmeEngine::build_badge_markdown(const std::string& label,
                                                const std::string& logo,
                                                const std::string& style,
                                                const std::string& link_url) {
-    std::string clean_color = color;
-    if (!clean_color.empty() && clean_color.front() == '#') clean_color.erase(clean_color.begin());
-    std::string spec = shields_escape(label);
-    if (!message.empty()) spec += "-" + shields_escape(message);
-    spec += "-" + (clean_color.empty() ? "2F81F7" : clean_color);
+    std::string clean_label = path_utils::trim(label);
+    if (clean_label.empty()) clean_label = "badge";
+    std::string clean_msg = path_utils::trim(message);
+    std::string clean_color = normalize_hex_color(color);
+    std::string clean_style = normalize_style(style);
 
-    std::string url = "https://img.shields.io/badge/" + spec + "?style=" + core::HttpClient::url_encode(style);
-    if (!logo.empty()) {
-        url += "&logo=" + core::HttpClient::url_encode(logo) + "&logoColor=white";
+    std::string spec = shields_escape(clean_label);
+    if (!clean_msg.empty()) spec += "-" + shields_escape(clean_msg);
+    spec += "-" + clean_color;
+
+    std::string url = "https://img.shields.io/badge/" + spec + "?style=" + core::HttpClient::url_encode(clean_style);
+    std::string clean_logo = path_utils::trim(logo);
+    if (!clean_logo.empty()) {
+        url += "&logo=" + core::HttpClient::url_encode(clean_logo) + "&logoColor=white";
     }
-    std::string img = "![" + label + (message.empty() ? "" : (": " + message)) + "](" + url + ")";
-    if (!link_url.empty()) {
-        return "[" + img + "](" + link_url + ")";
+    std::string img = "![" + clean_label + (clean_msg.empty() ? "" : (": " + clean_msg)) + "](" + url + ")";
+    std::string clean_link = path_utils::trim(link_url);
+    if (!clean_link.empty()) {
+        return "[" + img + "](" + clean_link + ")";
     }
     return img;
 }
 
 std::vector<ReadmeTemplate> ReadmeEngine::get_templates() {
     return {
-        {"standard_app", "Desktop / CLI Application", "Structured README with features, install, build, and license.",
-         "# Project Name\n\nShort, precise description of what the application does.\n\n## Features\n\n- Feature one\n- Feature two\n\n## Installation\n\nDownload the latest installer from Releases.\n\n## Build from Source\n\n```bash\ncmake -B build -DCMAKE_BUILD_TYPE=Release\ncmake --build build --parallel\n```\n\n## License\n\nMIT\n"},
-        {"library", "Library / SDK", "Documentation layout with API usage and tests.",
-         "# Library Name\n\n## Overview\n\nWhat problem this library solves.\n\n## Quick Start\n\n```cpp\n// Example usage\n```\n\n## Testing\n\n```bash\nctest --test-dir build --output-on-failure\n```\n\n## License\n\nMIT\n"},
-        {"web_service", "Web App / API Service", "Service setup, environment variables, and endpoints.",
-         "# Service Name\n\n## Configuration\n\n| Variable | Required | Description |\n|---|---|---|\n| `PORT` | No | Listening port |\n\n## Development\n\n```bash\nnpm install\nnpm run dev\n```\n\n## Security\n\nNever commit `.env` files or API keys.\n"},
-        {"release_notes", "Minimal Release Notes", "Compact changelog section template.",
-         "# v1.0.0\n\n## Added\n- Initial production release.\n\n## Verification\n- SHA-256 checksums included in `SHA256SUMS.txt`.\n- Cryptographic signature included in `SHA256SUMS.txt.sig`.\n"},
-        {"collapsible_faq", "FAQ with Collapsible Sections", "Safe HTML <details> block template.",
-         "# Documentation\n\n<details>\n<summary>How do I build locally?</summary>\n\nRun `cmake -B build && cmake --build build`.\n\n</details>\n"}
+        {"standard_app", "Desktop / CLI Application", "Complete structure with overview, features, installation, configuration, and license.",
+         "# Project Name\n\nConcise summary of what this application does and who it is built for.\n\n## Features\n\n- Core capability one\n- Core capability two\n- Core capability three\n\n## Requirements\n\n- Windows 10/11 x64\n- Runtime or toolchain prerequisites\n\n## Installation\n\nDownload the latest installer from Releases and run it.\n\n## Usage\n\n```powershell\napp.exe --help\n```\n\n## Configuration\n\n| Variable | Default | Description |\n|---|---|---|\n| `CONFIG_PATH` | `./config.json` | Path to runtime configuration |\n\n## Architecture\n\nBrief overview of modules, storage, and external integrations.\n\n## Contributing\n\nOpen an issue or submit a pull request with tests.\n\n## License\n\nMIT\n"},
+        {"library", "Library / SDK", "API overview, quick start, testing, and licensing.",
+         "# Library Name\n\n## Introduction\n\nDescribe the problem this library solves.\n\n## Installation\n\n```bash\nnpm install library-name\n```\n\n## Usage\n\n```ts\nimport { createClient } from 'library-name';\n```\n\n## Screenshots\n\nAdd visuals here.\n\n## Testing\n\n```bash\nctest --test-dir build --output-on-failure\n```\n\n## License\n\nMIT\n"},
+        {"web_service", "Web App / API Service", "Configuration matrix, deployment, security, and endpoints.",
+         "# Service Name\n\n## Introduction\n\nHigh-level purpose of the service.\n\n## Features\n\n- REST API with structured validation\n- Persistent storage\n\n## Configuration\n\n| Variable | Required | Description |\n|---|---|---|\n| `PORT` | No | Listening port |\n| `DATABASE_URL` | Yes | Database connection string |\n\n## Development\n\n```bash\nnpm install\nnpm run dev\n```\n\n## Contributing\n\nFollow the repository coding standards and include tests.\n\n## License\n\nMIT\n"},
+        {"release_notes", "Release Notes", "Structured release summary with verification metadata.",
+         "# v1.0.0\n\n## Highlights\n- Initial production release.\n\n## Verification\n- SHA-256 checksums published in `SHA256SUMS.txt`.\n- Detached signature published in `SHA256SUMS.txt.sig`.\n"},
+        {"collapsible_faq", "FAQ & Troubleshooting", "Collapsible details blocks compatible with GitHub Markdown.",
+         "# Documentation\n\n<details>\n<summary>How do I build from source?</summary>\n\nRun `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel`.\n\n</details>\n\n<details>\n<summary>How do I verify release integrity?</summary>\n\nCompare the artifact SHA-256 digest with the signed `SHA256SUMS.txt` manifest.\n\n</details>\n"}
     };
 }
 

@@ -33,6 +33,9 @@ public:
     int last_rate_limit_hits = 0;
     std::atomic<bool> fail_once_429{false};
     std::atomic<bool> expire_auth{false};
+    std::atomic<bool> repo_private{true};
+    std::atomic<bool> repo_deleted{false};
+    std::atomic<bool> grant_delete_scope{false};
     std::string last_tree_body;
     std::string last_commit_body;
     std::string last_repo_created;
@@ -117,11 +120,37 @@ private:
                 resp_body = R"({"message":"rate limit"})";
             } else if (method == "GET" && path == "/user") {
                 resp_body = R"({"login":"testuser","name":"Test User","html_url":"https://github.com/testuser"})";
-                extra_hdr = "X-OAuth-Scopes: repo, gist\r\nX-RateLimit-Remaining: 4999\r\n";
+                extra_hdr = grant_delete_scope.load()
+                    ? "X-OAuth-Scopes: repo, gist, delete_repo\r\nX-RateLimit-Remaining: 4999\r\n"
+                    : "X-OAuth-Scopes: repo, gist\r\nX-RateLimit-Remaining: 4999\r\n";
             } else if (method == "GET" && path.rfind("/user/orgs", 0) == 0) {
                 resp_body = "[]";
             } else if (method == "GET" && path.rfind("/user/repos", 0) == 0) {
                 resp_body = R"([{"name":"demo","full_name":"testuser/demo","owner":{"login":"testuser"},"private":true,"default_branch":"main","size":10}])";
+            } else if (method == "GET" && path == "/repos/testuser/demo") {
+                if (repo_deleted.load()) {
+                    status = 404;
+                    resp_body = R"({"message":"Not Found"})";
+                } else {
+                    std::string pv = repo_private.load() ? "true" : "false";
+                    resp_body = R"({"name":"demo","full_name":"testuser/demo","owner":{"login":"testuser"},"private":)" + pv + R"(,"default_branch":"main","size":10,"permissions":{"admin":true,"push":true}})";
+                }
+            } else if (method == "PATCH" && path == "/repos/testuser/demo") {
+                if (body.find("\"private\":false") != std::string::npos) repo_private.store(false);
+                if (body.find("\"private\":true") != std::string::npos) repo_private.store(true);
+                std::string pv = repo_private.load() ? "true" : "false";
+                resp_body = R"({"name":"demo","full_name":"testuser/demo","owner":{"login":"testuser"},"private":)" + pv + R"(,"default_branch":"main","size":10})";
+            } else if (method == "DELETE" && path == "/repos/testuser/demo") {
+                if (!grant_delete_scope.load()) {
+                    status = 403;
+                    resp_body = R"({"message":"Must have admin rights"})";
+                } else {
+                    repo_deleted.store(true);
+                    status = 204;
+                    resp_body = "";
+                }
+            } else if (method == "GET" && path.find("/commits?") != std::string::npos) {
+                resp_body = R"([{"sha":"1111111111111111111111111111111111111111","html_url":"https://github.com/testuser/demo/commit/1111111","commit":{"message":"Initial commit","author":{"name":"testuser","date":"2026-12-25T10:00:00Z"}}}])";
             } else if (method == "POST" && path == "/user/repos") {
                 last_repo_created = body;
                 status = 201;
@@ -204,6 +233,27 @@ TEST_CASE("GitHub API auth, repos, 4 upload modes, conflict detection, and rate-
 
     auto branches = rm.list_branches("testuser", "demo");
     CHECK(branches.size() == 1);
+
+    auto commits = rm.list_commits("testuser", "demo", "main", 10);
+    REQUIRE(commits.size() == 1);
+    CHECK(commits[0].message == "Initial commit");
+
+    auto vis_res = rm.update_repository_visibility("testuser", "demo", false);
+    CHECK(vis_res.ok);
+    CHECK(vis_res.verified);
+    CHECK_FALSE(vis_res.repo.is_private);
+
+    auto bad_del = rm.delete_repository("testuser", "demo", "wrong-name");
+    CHECK_FALSE(bad_del.ok);
+
+    auto no_scope_del = rm.delete_repository("testuser", "demo", "testuser/demo");
+    CHECK_FALSE(no_scope_del.ok);
+    CHECK(no_scope_del.missing_permission);
+
+    srv.grant_delete_scope.store(true);
+    auto ok_del = rm.delete_repository("testuser", "demo", "testuser/demo");
+    CHECK(ok_del.ok);
+    CHECK(ok_del.verified_deleted);
 
     // Prepare staged files
     auto src_dir = fs::temp_directory_path() / ("gitload_up_" + gitload::crypto::random_hex_id(4));

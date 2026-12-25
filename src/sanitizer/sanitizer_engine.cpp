@@ -16,10 +16,8 @@ CleanupResult SanitizerEngine::apply_policy(
         return res;
     }
 
-    // Track lines already replaced per file (avoid shifting issues)
     std::unordered_set<std::string> handled_files;
 
-    // Safe automatic exclusions: strictly Temporary & DevelopmentOnly (NEVER source/unknown!)
     for (const auto& fm : scan.files) {
         if (fm.purpose == scanner::FilePurpose::Temporary ||
             fm.purpose == scanner::FilePurpose::DevelopmentOnly) {
@@ -31,7 +29,6 @@ CleanupResult SanitizerEngine::apply_policy(
     }
 
     if (policy == CleaningPolicy::RecommendedCleanup) {
-        // Also exclude build artifacts, broken symlinks, and known sensitive files (.env, credentials, etc.)
         for (const auto& fm : scan.files) {
             if (handled_files.count(fm.repo_path)) continue;
             if (fm.purpose == scanner::FilePurpose::BuildArtifact || fm.is_broken_symlink) {
@@ -43,13 +40,14 @@ CleanupResult SanitizerEngine::apply_policy(
         }
         for (const auto& f : scan.findings) {
             if (handled_files.count(f.repo_path)) continue;
-            if (f.category == scanner::FindingCategory::SensitiveFile && f.suggested_action == "exclude") {
+            if ((f.category == scanner::FindingCategory::SensitiveFile || f.category == scanner::FindingCategory::DangerousConfig) &&
+                f.suggested_action == "exclude") {
                 if (staging.exclude_file(f.repo_path, f.description, f.id)) {
                     res.files_excluded++;
                     handled_files.insert(f.repo_path);
                     if (scan.inside_git_repo) res.git_history_revocation_warning = true;
                 }
-            } else if (f.category == scanner::FindingCategory::Secret &&
+            } else if ((f.category == scanner::FindingCategory::Secret || f.category == scanner::FindingCategory::CustomRule) &&
                        f.line > 0 &&
                        f.suggested_action == "replace_secret" &&
                        !f.suggested_placeholder.empty()) {
@@ -100,4 +98,39 @@ int SanitizerEngine::apply_cert_filter(
     return excluded;
 }
 
-} // namespace gitload::sanitizer
+BuildFilterResult SanitizerEngine::apply_build_filter(
+    StagingManager& staging,
+    const scanner::ScanReport& scan,
+    bool include_distributables) {
+
+    BuildFilterResult res;
+    for (const auto& fm : scan.files) {
+        if (fm.build_kind == scanner::BuildArtifactKind::None) continue;
+
+        if (fm.build_kind == scanner::BuildArtifactKind::BuildLog) {
+            staging.exclude_file(fm.repo_path, "Build logs are always excluded from build artifact inclusion.");
+            res.logs_kept_excluded++;
+            res.excluded_artifacts++;
+            continue;
+        }
+
+        bool is_distributable =
+            fm.build_kind == scanner::BuildArtifactKind::DistributableBinary ||
+            fm.build_kind == scanner::BuildArtifactKind::Installer ||
+            fm.build_kind == scanner::BuildArtifactKind::RuntimeDependency;
+
+        if (is_distributable && include_distributables) {
+            auto it = staging.files().find(fm.repo_path);
+            if (it != staging.files().end() && it->second.op == StagedOp::Excluded) {
+                staging.restore_file(fm.repo_path);
+            }
+            res.included_distributables++;
+        } else {
+            staging.exclude_file(fm.repo_path, "Build artifact policy: " + fm.purpose_reason);
+            res.excluded_artifacts++;
+        }
+    }
+    return res;
+}
+
+}

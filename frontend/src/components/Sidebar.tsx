@@ -1,4 +1,15 @@
 import React from 'react';
+import {
+  LayoutDashboard,
+  FolderGit2,
+  UploadCloud,
+  FileCode2,
+  FileText,
+  ShieldCheck,
+  History,
+  Settings,
+  type LucideIcon
+} from 'lucide-react';
 import { t, type Lang } from '../i18n';
 
 export type ViewId =
@@ -17,53 +28,84 @@ interface Props {
   lang: Lang;
   version: string;
   accountLogin?: string;
+  hasUpdate?: boolean;
 }
 
-const ITEMS: Array<{ id: ViewId; icon: string }> = [
-  { id: 'overview', icon: 'M3 10.5 10 4l7 6.5V17a1 1 0 0 1-1 1h-4v-5H8v5H4a1 1 0 0 1-1-1z' },
-  { id: 'repositories', icon: 'M4 3h10a2 2 0 0 1 2 2v12H6a2 2 0 0 0-2 2V3zm0 14h12' },
-  { id: 'upload', icon: 'M10 13V3m0 0-3.5 3.5M10 3l3.5 3.5M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3' },
-  { id: 'explorer', icon: 'M3 5a1 1 0 0 1 1-1h4l2 2h6a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z' },
-  { id: 'readme', icon: 'M4 4h12v12H4zM7 8h6M7 11h6M7 14h4' },
-  { id: 'security', icon: 'M10 2.5 16 5v5c0 4-2.8 6.8-6 7.5C6.8 16.8 4 14 4 10V5z' },
-  { id: 'history', icon: 'M10 4a6 6 0 1 0 6 6M10 6v4l2.5 2' },
-  { id: 'settings', icon: 'M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM16 10l1.5-.8-.8-2-1.7.2-1-1 .2-1.7-2-.8L11.5 5h-3L7.8 3.9l-2 .8.2 1.7-1 1-1.7-.2-.8 2L4 10l-.8 1.5.8 2 1.7-.2 1 1-.2 1.7 2 .8.7-1.1h3l.7 1.1 2-.8-.2-1.7 1-1 1.7.2.8-2z' }
+const GROUPS: Array<{ label: string; items: Array<{ id: ViewId; Icon: LucideIcon }> }> = [
+  {
+    label: 'Workspace',
+    items: [
+      { id: 'overview', Icon: LayoutDashboard },
+      { id: 'repositories', Icon: FolderGit2 },
+      { id: 'upload', Icon: UploadCloud }
+    ]
+  },
+  {
+    label: 'Authoring',
+    items: [
+      { id: 'explorer', Icon: FileCode2 },
+      { id: 'readme', Icon: FileText }
+    ]
+  },
+  {
+    label: 'Operations',
+    items: [
+      { id: 'security', Icon: ShieldCheck },
+      { id: 'history', Icon: History },
+      { id: 'settings', Icon: Settings }
+    ]
+  }
 ];
 
-export const Sidebar: React.FC<Props> = ({ active, onSelect, lang, version, accountLogin }) => {
-  return (
-    <aside className="sidebar">
-      <div className="brand">
-        <div className="brand-mark">GL</div>
-        <div>
-          <div className="brand-name">GitLoad</div>
-          <div className="brand-sub">papiniz also here</div>
-        </div>
-      </div>
+export const Sidebar: React.FC<Props> = ({ active, onSelect, lang, version, accountLogin, hasUpdate }) => (
+  <aside className="gl-sidebar">
+    <div className="flex items-center gap-2.5 px-2 pb-4 mb-2 border-b border-[var(--border-subtle)]">
+      <img
+        src="./logo.png"
+        alt="GitLoad"
+        className="w-7 h-7 rounded-[6px] shrink-0 object-cover border border-[var(--border-default)]"
+      />
+      <span className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+        GitLoad
+      </span>
+    </div>
 
-      <nav className="nav-list">
-        {ITEMS.map((item) => (
-          <button
-            key={item.id}
-            className={`nav-item ${active === item.id ? 'active' : ''}`}
-            onClick={() => onSelect(item.id)}
-          >
-            <svg className="nav-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <path d={item.icon} />
-            </svg>
-            <span>{t(lang, `nav.${item.id}`)}</span>
-          </button>
-        ))}
-      </nav>
-
-      <div className="sidebar-footer">
-        <div className="row-between">
-          <span>v{version}</span>
-          <span className={`badge ${accountLogin ? 'badge-success' : ''}`}>
-            {accountLogin ? accountLogin : t(lang, 'common.disconnected')}
-          </span>
+    <nav className="flex-1 flex flex-col gap-4 overflow-y-auto pr-0.5">
+      {GROUPS.map((g) => (
+        <div key={g.label} className="flex flex-col gap-0.5">
+          <div className="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {g.label}
+          </div>
+          {g.items.map(({ id, Icon }) => (
+            <button
+              key={id}
+              className="gl-nav-item"
+              data-active={active === id ? 'true' : 'false'}
+              onClick={() => onSelect(id)}
+            >
+              <Icon size={15} strokeWidth={1.75} />
+              <span className="truncate">{t(lang, `nav.${id}`)}</span>
+              {id === 'settings' && hasUpdate && (
+                <span className="ml-auto w-2 h-2 rounded-full bg-[var(--accent)]" />
+              )}
+            </button>
+          ))}
         </div>
+      ))}
+    </nav>
+
+    <div className="pt-3 mt-2 border-t border-[var(--border-subtle)] px-2 flex flex-col gap-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="font-mono-ui text-[var(--text-muted)]">v{version}</span>
+        <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+          <span
+            className="w-1.5 h-1.5 rounded-full"
+            style={{ background: accountLogin ? 'var(--success)' : 'var(--text-muted)' }}
+          />
+          <span className="truncate max-w-[116px]">{accountLogin ?? t(lang, 'common.disconnected')}</span>
+        </span>
       </div>
-    </aside>
-  );
-};
+      <div className="text-[10.5px] text-[var(--text-muted)]">developed by papiniz</div>
+    </div>
+  </aside>
+);

@@ -3,7 +3,6 @@
 #include "core/path_utils.h"
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <optional>
 #include <unordered_set>
@@ -95,7 +94,6 @@ static bool bytes_contain(const std::vector<uint8_t>& buf, const std::initialize
     return it != buf.end();
 }
 
-// OID 1.3.6.1.5.5.7.3.3 (id-kp-codeSigning) DER encoding: 2B 06 01 05 05 07 03 03
 static bool contains_code_signing_oid(const std::vector<uint8_t>& buf) {
     return bytes_contain(buf, {0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x03});
 }
@@ -110,12 +108,15 @@ std::optional<CertFinding> CertFilter::inspect_file(
     bool by_ext = is_cert_extension(ext);
 
     std::string as_text(reinterpret_cast<const char*>(sample_bytes.data()), sample_bytes.size());
+    bool has_enc_priv_pem =
+        as_text.find("-----BEGIN ENCRYPTED PRIVATE KEY-----") != std::string::npos ||
+        as_text.find("Proc-Type: 4,ENCRYPTED") != std::string::npos;
     bool has_priv_pem =
+        has_enc_priv_pem ||
         as_text.find("-----BEGIN PRIVATE KEY-----") != std::string::npos ||
         as_text.find("-----BEGIN RSA PRIVATE KEY-----") != std::string::npos ||
         as_text.find("-----BEGIN EC PRIVATE KEY-----") != std::string::npos ||
         as_text.find("-----BEGIN DSA PRIVATE KEY-----") != std::string::npos ||
-        as_text.find("-----BEGIN ENCRYPTED PRIVATE KEY-----") != std::string::npos ||
         as_text.find("-----BEGIN OPENSSH PRIVATE KEY-----") != std::string::npos ||
         as_text.find("-----BEGIN PGP PRIVATE KEY BLOCK-----") != std::string::npos;
 
@@ -136,7 +137,6 @@ std::optional<CertFinding> CertFilter::inspect_file(
     bool has_pkcs7_pem = as_text.find("-----BEGIN PKCS7-----") != std::string::npos;
     bool has_cms_pem = as_text.find("-----BEGIN CMS-----") != std::string::npos;
 
-    // Binary magic headers
     bool is_jks_magic = sample_bytes.size() >= 4 &&
         sample_bytes[0] == 0xFE && sample_bytes[1] == 0xED &&
         sample_bytes[2] == 0xFE && sample_bytes[3] == 0xED;
@@ -147,9 +147,7 @@ std::optional<CertFinding> CertFilter::inspect_file(
                              as_text.find("TeamIdentifier") != std::string::npos;
     bool is_der_seq = !sample_bytes.empty() && sample_bytes[0] == 0x30;
     bool has_cs_oid = contains_code_signing_oid(sample_bytes);
-    // PKCS#12 OID 1.2.840.113549.1.7.1 (data) + 1.2.840.113549.1.12
     bool has_pkcs12_oid = is_der_seq && bytes_contain(sample_bytes, {0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x0C});
-    // PKCS#8 private key OID rsaEncryption inside DER
     bool has_pkcs8_magic = is_der_seq && ext == ".p8";
 
     bool by_content = has_priv_pem || has_pub_pem || has_csr_pem || has_cert_pem ||
@@ -168,26 +166,41 @@ std::optional<CertFinding> CertFilter::inspect_file(
     f.size_bytes = full_size_bytes;
     f.detected_by_content = by_content;
     f.detected_by_extension = by_ext;
+    f.content_readable = !sample_bytes.empty() && (has_priv_pem || has_pub_pem || has_csr_pem || has_cert_pem || has_pkcs7_pem || has_cms_pem || is_mobileprov_xml);
+    f.detected_format = "Unknown";
+    f.encryption_status = "Undetermined";
 
-    // Intelligent classification (content-first, never blindly trusting .cer/.crt/.pem)
     if (has_priv_pem || has_pkcs8_magic) {
         f.category = CertCategory::PrivateKey;
         f.contains_private_key = true;
         f.severity = "critical";
-        f.reason = has_priv_pem
-            ? "PEM-encoded private key block detected by content inspection."
-            : "PKCS#8 private key container (.p8) detected.";
+        if (has_priv_pem) {
+            f.detected_format = as_text.find("OPENSSH") != std::string::npos ? "OpenSSH Private Key" :
+                                as_text.find("PGP") != std::string::npos ? "PGP Private Key" : "PEM Private Key";
+            f.encryption_status = has_enc_priv_pem ? "Encrypted" : "Unencrypted";
+            f.reason = "PEM-encoded private key block detected by content inspection.";
+        } else {
+            f.detected_format = "PKCS#8 (.p8)";
+            f.encryption_status = "Undetermined";
+            f.content_readable = false;
+            f.reason = "PKCS#8 private key container (.p8) detected.";
+        }
         f.warning = "HIGH-SEVERITY: This file contains private key material. Key contents are redacted and must never be published.";
     } else if (is_jks_magic || is_jceks_magic || has_pkcs12_oid ||
                ext == ".pfx" || ext == ".p12" || ext == ".jks" || ext == ".keystore" || ext == ".p11") {
         f.category = CertCategory::PrivateKeyContainer;
         f.contains_private_key = true;
         f.severity = "critical";
+        f.encryption_status = "Password-protected container";
+        f.content_readable = false;
         if (has_pkcs12_oid || ext == ".pfx" || ext == ".p12") {
+            f.detected_format = "PKCS#12";
             f.reason = "PKCS#12 private-key container (.pfx/.p12) detected.";
         } else if (is_jks_magic || is_jceks_magic || ext == ".jks" || ext == ".keystore") {
+            f.detected_format = is_jceks_magic ? "Java KeyStore (JCEKS)" : "Java KeyStore (JKS)";
             f.reason = "Java KeyStore signing container detected.";
         } else {
+            f.detected_format = "Key Container";
             f.reason = "Cryptographic key container detected.";
         }
         f.warning = "HIGH-SEVERITY: Keystore/container files commonly hold private signing keys. Contents are not displayed.";
@@ -195,12 +208,16 @@ std::optional<CertFinding> CertFilter::inspect_file(
         f.category = CertCategory::ApplicationSigningMaterial;
         f.contains_private_key = false;
         f.severity = "high";
+        f.detected_format = "Apple MobileProvision (CMS/XML)";
+        f.encryption_status = "Signed plist";
         f.reason = "Application provisioning/signing profile detected.";
         f.warning = "Application signing material may expose team identifiers, entitlements, or device UDIDs.";
     } else if (has_cs_oid || ext == ".spc" || ext == ".p7s") {
         f.category = CertCategory::CodeSigningCertificate;
         f.contains_private_key = false;
         f.severity = "medium";
+        f.detected_format = (ext == ".p7s") ? "PKCS#7 Signature" : (is_der_seq ? "DER / X.509" : "Certificate");
+        f.encryption_status = "Not applicable";
         f.reason = has_cs_oid
             ? "Certificate contains Code Signing Extended Key Usage OID (1.3.6.1.5.5.7.3.3)."
             : "Code-signing certificate/signature file detected.";
@@ -208,11 +225,15 @@ std::optional<CertFinding> CertFilter::inspect_file(
         f.category = CertCategory::CertificateSigningRequest;
         f.contains_private_key = false;
         f.severity = "info";
+        f.detected_format = has_csr_pem ? "PEM CSR" : "PKCS#10 CSR";
+        f.encryption_status = "Not applicable";
         f.reason = "Certificate Signing Request (CSR) — does not contain a private key.";
     } else if (cert_pem_count > 1 || has_pkcs7_pem || has_cms_pem || ext == ".p7b" || ext == ".p7c" || ext == ".sst") {
         f.category = CertCategory::CertificateChain;
         f.contains_private_key = false;
         f.severity = "info";
+        f.detected_format = cert_pem_count > 1 ? "PEM Certificate Bundle" : "PKCS#7 / CMS Bundle";
+        f.encryption_status = "Not applicable";
         f.reason = cert_pem_count > 1
             ? ("Certificate bundle/chain containing " + std::to_string(cert_pem_count) + " PEM certificates.")
             : "Certificate chain or store bundle detected.";
@@ -220,6 +241,8 @@ std::optional<CertFinding> CertFilter::inspect_file(
         f.category = CertCategory::PublicCertificate;
         f.contains_private_key = false;
         f.severity = "info";
+        f.detected_format = has_cert_pem ? "PEM X.509" : "DER X.509";
+        f.encryption_status = "Not applicable";
         f.reason = has_cert_pem
             ? "Single public X.509 PEM certificate (no private key block found)."
             : "DER-encoded public X.509 certificate.";
@@ -227,17 +250,25 @@ std::optional<CertFinding> CertFilter::inspect_file(
         f.category = CertCategory::PublicKey;
         f.contains_private_key = false;
         f.severity = "info";
+        f.detected_format = as_text.find("ssh-") == 0 ? "OpenSSH Public Key" : "PEM Public Key";
+        f.encryption_status = "Not applicable";
         f.reason = "Public key file (safe to share if intended).";
     } else if (ext == ".key" || ext == ".p8") {
         f.category = CertCategory::PrivateKey;
         f.contains_private_key = true;
         f.severity = "critical";
+        f.detected_format = ext == ".p8" ? "PKCS#8" : "Key File";
+        f.encryption_status = "Undetermined";
+        f.content_readable = false;
         f.reason = "Private key file extension detected; treat as sensitive cryptographic material.";
         f.warning = "HIGH-SEVERITY: Private key extension detected. Contents are never shown in logs or previews.";
     } else {
         f.category = CertCategory::UnknownCryptographicFile;
         f.contains_private_key = false;
         f.severity = "medium";
+        f.detected_format = ext.empty() ? "Unknown" : ext.substr(1);
+        f.encryption_status = "Undetermined";
+        f.content_readable = false;
         f.reason = "Unclassified certificate/cryptographic file — manual review recommended.";
     }
 
@@ -314,6 +345,9 @@ nlohmann::json CertFilter::finding_to_json(const CertFinding& f) {
         {"contains_private_key", f.contains_private_key},
         {"detected_by_content", f.detected_by_content},
         {"detected_by_extension", f.detected_by_extension},
+        {"detected_format", f.detected_format},
+        {"encryption_status", f.encryption_status},
+        {"content_readable", f.content_readable},
         {"severity", f.severity},
         {"reason", f.reason},
         {"warning", f.warning},
@@ -333,4 +367,4 @@ nlohmann::json CertFilter::summary_to_json(const CertSummary& s) {
     };
 }
 
-} // namespace gitload::scanner
+}

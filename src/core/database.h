@@ -42,9 +42,17 @@ struct CustomSecretRule {
     int64_t id = 0;
     std::string name;
     std::string pattern;
-    std::string severity; // critical | high | medium | low
+    std::string severity;
     std::string placeholder;
     bool enabled = true;
+};
+
+struct SavedReadmeTemplate {
+    int64_t id = 0;
+    std::string name;
+    std::string description;
+    std::string markdown;
+    std::string created_at;
 };
 
 class Database {
@@ -81,6 +89,10 @@ public:
     bool update_custom_rule(const CustomSecretRule& rule);
     bool delete_custom_rule(int64_t id);
     std::vector<CustomSecretRule> list_custom_rules();
+
+    int64_t add_readme_template(const std::string& name, const std::string& description, const std::string& markdown);
+    bool delete_readme_template(int64_t id);
+    std::vector<SavedReadmeTemplate> list_readme_templates();
 
     // Diagnostics events
     void add_diagnostic_event(const std::string& category, const std::string& severity, const std::string& message);

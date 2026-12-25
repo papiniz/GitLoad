@@ -18,14 +18,14 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "papiniz"
-            VALUE "FileDescription", "GitLoad — GitHub Publishing, Security Inspection & Release Management"
+            VALUE "FileDescription", "GitLoad"
             VALUE "FileVersion", "1.0.0.0"
             VALUE "InternalName", "GitLoad"
-            VALUE "LegalCopyright", "Copyright (c) 2026 papiniz — papiniz also here"
+            VALUE "LegalCopyright", "Copyright (c) 2026 papiniz"
             VALUE "OriginalFilename", "GitLoad.exe"
             VALUE "ProductName", "GitLoad"
             VALUE "ProductVersion", "1.0.0.0"
-            VALUE "Comments", "papiniz also here"
+            VALUE "Comments", "developed by papiniz"
         END
     END
     BLOCK "VarFileInfo"
