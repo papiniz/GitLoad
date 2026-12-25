@@ -29,7 +29,12 @@ interface EditorTab {
   dirty: boolean;
 }
 
-export const FileExplorerView: React.FC = () => {
+interface Props {
+  initialPath?: string;
+  onInitialPathConsumed?: () => void;
+}
+
+export const FileExplorerView: React.FC<Props> = ({ initialPath, onInitialPathConsumed }) => {
   const [files, setFiles] = useState<StagedItem[]>([]);
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [activePath, setActivePath] = useState('');
@@ -46,6 +51,14 @@ export const FileExplorerView: React.FC = () => {
   };
 
   useEffect(() => { loadList(); }, []);
+
+  useEffect(() => {
+    if (initialPath) {
+      openFile(initialPath).finally(() => {
+        if (onInitialPathConsumed) onInitialPathConsumed();
+      });
+    }
+  }, [initialPath]);
 
   const activeTab = tabs.find((t) => t.path === activePath) || null;
 

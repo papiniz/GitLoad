@@ -6,6 +6,7 @@
 #include "sanitizer/staging_manager.h"
 #include "scanner/cert_filter.h"
 #include "scanner/fs_scanner.h"
+#include "scanner/pe_inspector.h"
 #include "scanner/security_scanner.h"
 
 #include <miniz.h>
@@ -263,4 +264,114 @@ TEST_CASE("Security telemetry, certificate format/encryption, and build log excl
     staging.destroy_session();
     fs::remove_all(dir);
     fs::remove_all(stg_root);
+}
+
+static std::vector<uint8_t> build_synthetic_pe64_driver(const std::string& pdb_path) {
+    auto put_u16 = [](std::vector<uint8_t>& buf, size_t off, uint16_t v) {
+        buf[off] = static_cast<uint8_t>(v & 0xFF);
+        buf[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
+    };
+    auto put_u32 = [](std::vector<uint8_t>& buf, size_t off, uint32_t v) {
+        buf[off] = static_cast<uint8_t>(v & 0xFF);
+        buf[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
+        buf[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFF);
+        buf[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFF);
+    };
+
+    const size_t e_lfanew = 0x80;
+    const size_t opt_off = e_lfanew + 24;
+    const size_t opt_size = 240;
+    const size_t sect_off = opt_off + opt_size;
+    const uint32_t raw_ptr = 0x400;
+    const uint32_t raw_rva = 0x1000;
+    const uint32_t cv_off = 0x440;
+    const uint32_t cv_size = static_cast<uint32_t>(24 + pdb_path.size() + 1);
+
+    std::vector<uint8_t> pe(0x600, 0);
+    pe[0] = 'M'; pe[1] = 'Z';
+    put_u32(pe, 0x3C, static_cast<uint32_t>(e_lfanew));
+
+    pe[e_lfanew] = 'P'; pe[e_lfanew + 1] = 'E';
+    put_u16(pe, e_lfanew + 4, 0x8664);
+    put_u16(pe, e_lfanew + 6, 1);
+    put_u32(pe, e_lfanew + 8, 1700000000);
+    put_u16(pe, e_lfanew + 20, static_cast<uint16_t>(opt_size));
+
+    put_u16(pe, opt_off, 0x20B);
+    put_u32(pe, opt_off + 60, 0x400);
+    put_u16(pe, opt_off + 68, 1);
+    put_u32(pe, opt_off + 108, 16);
+
+    put_u32(pe, opt_off + 112 + 6 * 8, raw_rva);
+    put_u32(pe, opt_off + 112 + 6 * 8 + 4, 28);
+
+    std::copy_n(".rdata", 6, pe.begin() + static_cast<ptrdiff_t>(sect_off));
+    put_u32(pe, sect_off + 8, 0x200);
+    put_u32(pe, sect_off + 12, raw_rva);
+    put_u32(pe, sect_off + 16, 0x200);
+    put_u32(pe, sect_off + 20, raw_ptr);
+
+    put_u32(pe, raw_ptr + 12, 2);
+    put_u32(pe, raw_ptr + 16, cv_size);
+    put_u32(pe, raw_ptr + 20, raw_rva + 0x40);
+    put_u32(pe, raw_ptr + 24, cv_off);
+
+    pe[cv_off] = 'R'; pe[cv_off + 1] = 'S'; pe[cv_off + 2] = 'D'; pe[cv_off + 3] = 'S';
+    std::copy(pdb_path.begin(), pdb_path.end(), pe.begin() + static_cast<ptrdiff_t>(cv_off + 24));
+    return pe;
+}
+
+TEST_CASE("PE inspector extracts arch, subsystem, Authenticode flag, and leaked PDB path") {
+    using namespace gitload::scanner;
+
+    const std::string pdb = "C:\\Users\\devuser\\secret\\driver.pdb";
+    auto pe_bytes = build_synthetic_pe64_driver(pdb);
+    auto info = PeInspector::inspect_bytes(pe_bytes);
+    CHECK(info.is_pe);
+    CHECK(info.is_64bit);
+    CHECK(info.machine_arch == "x64");
+    CHECK(info.subsystem_name == "Windows Native Driver");
+    CHECK_FALSE(info.has_authenticode);
+    CHECK(info.has_debug_directory);
+    CHECK(info.pdb_path == pdb);
+    CHECK(info.pdb_leaks_local_path);
+
+    auto dir = make_temp_dir("pe_scan");
+    {
+        std::ofstream ofs(dir / "sample_drv.sys", std::ios::binary | std::ios::trunc);
+        ofs.write(reinterpret_cast<const char*>(pe_bytes.data()), static_cast<std::streamsize>(pe_bytes.size()));
+    }
+    write_file(dir / "sign.ps1", "signtool sign /f cert.pfx /p MySignPass123 sample_drv.sys\n");
+    write_file(dir / "App.vcxproj.user", "<Project />\n");
+
+    SourceMapping sm{gitload::path_utils::wide_to_utf8(dir.wstring()), "", true};
+    auto report = SecurityScanner::scan_paths({sm});
+
+    bool saw_pe_pdb_leak = false, saw_pe_meta = false, saw_signtool = false, saw_vcxproj_user = false;
+    for (const auto& f : report.findings) {
+        if (f.rule_name == "PE Binary Leaks Local PDB Path" && f.severity == Severity::High) {
+            saw_pe_pdb_leak = true;
+        }
+        if (f.rule_name.find("PE Binary") == 0 && f.pe_metadata.is_object()) {
+            saw_pe_meta = true;
+            CHECK(f.pe_metadata.value("machine_arch", "") == "x64");
+            CHECK(f.pe_metadata.value("subsystem_name", "") == "Windows Native Driver");
+        }
+        if (f.rule_name == "SignTool Certificate Password") {
+            saw_signtool = true;
+        }
+    }
+    for (const auto& fm : report.files) {
+        if (fm.repo_path == "App.vcxproj.user" && fm.purpose == FilePurpose::DevelopmentOnly) {
+            saw_vcxproj_user = true;
+        }
+    }
+    CHECK(saw_pe_pdb_leak);
+    CHECK(saw_pe_meta);
+    CHECK(saw_signtool);
+    CHECK(saw_vcxproj_user);
+    CHECK(report.security_score < 100);
+    CHECK(report.security_grade != "A");
+
+    fs::remove_all(dir);
 }

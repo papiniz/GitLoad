@@ -85,6 +85,20 @@ bool StagingManager::populate_from_scan(const scanner::ScanReport& report) {
     return true;
 }
 
+bool StagingManager::reset_all(const scanner::ScanReport& report) {
+    if (!session_dir_.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(session_dir_, ec);
+        ec.clear();
+        std::filesystem::create_directories(session_dir_, ec);
+        if (ec) return false;
+        active_ = true;
+    } else if (!create_session()) {
+        return false;
+    }
+    return populate_from_scan(report);
+}
+
 bool StagingManager::exclude_file(const std::string& repo_path, const std::string& reason, const std::string& finding_ref) {
     auto it = files_.find(repo_path);
     if (it == files_.end()) return false;
@@ -98,7 +112,10 @@ bool StagingManager::exclude_file(const std::string& repo_path, const std::strin
     sf.op = StagedOp::Excluded;
     sf.was_previously_excluded = true;
     sf.reason = reason;
-    if (!finding_ref.empty()) sf.finding_ref = finding_ref;
+    if (!finding_ref.empty()) {
+        sf.finding_ref = finding_ref;
+        sf.resolved_finding_ids.insert(finding_ref);
+    }
     return true;
 }
 
@@ -128,6 +145,7 @@ bool StagingManager::restore_file(const std::string& repo_path) {
     sf.reason = "Restored to publishing selection.";
     sf.finding_ref.clear();
     sf.undo_snapshots.clear();
+    sf.resolved_finding_ids.clear();
     return true;
 }
 
@@ -248,7 +266,10 @@ bool StagingManager::replace_secret_on_line(const std::string& repo_path, int li
     sf.final_size = new_content.size();
     sf.op = StagedOp::Sanitized;
     sf.reason = reason;
-    if (!finding_ref.empty()) sf.finding_ref = finding_ref;
+    if (!finding_ref.empty()) {
+        sf.finding_ref = finding_ref;
+        sf.resolved_finding_ids.insert(finding_ref);
+    }
     return true;
 }
 
@@ -270,8 +291,145 @@ bool StagingManager::remove_line(const std::string& repo_path, int line_no,
     sf.final_size = new_content.size();
     sf.op = StagedOp::Sanitized;
     sf.reason = reason;
-    if (!finding_ref.empty()) sf.finding_ref = finding_ref;
+    if (!finding_ref.empty()) {
+        sf.finding_ref = finding_ref;
+        sf.resolved_finding_ids.insert(finding_ref);
+    }
     return true;
+}
+
+int StagingManager::anonymize_local_paths_in_file(const std::string& repo_path,
+                                                  const std::string& reason) {
+    auto cur_opt = read_staged_text(repo_path);
+    if (!cur_opt) return 0;
+
+    std::string text = *cur_opt;
+    int replaced = 0;
+
+    auto apply_regex = [&](const std::regex& rx, const std::string& fmt_prefix) {
+        std::string out;
+        out.reserve(text.size());
+        std::sregex_iterator it(text.begin(), text.end(), rx), end;
+        size_t last = 0;
+        for (; it != end; ++it) {
+            const auto& m = *it;
+            std::string user = m[2].str();
+            out.append(text, last, static_cast<size_t>(m.position()) - last);
+            if (user == "YOUR_USER" || user == "username" || user == "<user>" || user == "user") {
+                out += m[0].str();
+            } else {
+                out += m[1].str() + fmt_prefix;
+                ++replaced;
+            }
+            last = static_cast<size_t>(m.position() + m.length());
+        }
+        out.append(text, last, text.size() - last);
+        text = std::move(out);
+    };
+
+    static const std::regex kWinBack(R"(([A-Za-z]:\\Users\\)([^\\\s"'`<>|*?]+))", std::regex::icase);
+    static const std::regex kWinFwd(R"(([A-Za-z]:/Users/)([^/\s"'`<>|*?]+))", std::regex::icase);
+    static const std::regex kMac(R"((/Users/)([^/\s"'`<>|*?]+))");
+    static const std::regex kLinux(R"((/home/)([^/\s"'`<>|*?]+))");
+
+    apply_regex(kWinBack, "YOUR_USER");
+    apply_regex(kWinFwd, "YOUR_USER");
+    apply_regex(kMac, "YOUR_USER");
+    apply_regex(kLinux, "YOUR_USER");
+
+    if (replaced == 0) return 0;
+
+    auto& sf = files_[repo_path];
+    sf.undo_snapshots.push_back(*cur_opt);
+    std::ofstream ofs(path_utils::utf8_to_wide(sf.staged_path), std::ios::binary | std::ios::trunc);
+    if (!ofs) return 0;
+    ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
+    ofs.close();
+    sf.final_size = text.size();
+    sf.op = StagedOp::Sanitized;
+    sf.reason = reason;
+    return replaced;
+}
+
+StagingStats StagingManager::get_staging_stats(const scanner::ScanReport& scan) const {
+    StagingStats st;
+    for (const auto& [rp, sf] : files_) {
+        st.file_ops[rp] = op_to_string(sf.op);
+        st.original_bytes += sf.original_size;
+        if (sf.op == StagedOp::Excluded) {
+            st.excluded_count++;
+        } else {
+            st.final_bytes += sf.final_size;
+            switch (sf.op) {
+                case StagedOp::Included: st.included_count++; break;
+                case StagedOp::Sanitized: st.sanitized_count++; break;
+                case StagedOp::Modified: st.modified_count++; break;
+                case StagedOp::KeptDespiteWarning: st.kept_count++; break;
+                case StagedOp::Excluded: break;
+            }
+        }
+    }
+    st.bytes_saved = st.original_bytes > st.final_bytes ? (st.original_bytes - st.final_bytes) : 0;
+
+    for (const auto& fm : scan.files) {
+        if (!fm.duplicate_of.empty()) st.duplicate_count++;
+    }
+
+    for (const auto& f : scan.findings) {
+        if (f.upload_status == "false_positive" || f.upload_status == "reviewed") continue;
+        auto it = files_.find(f.repo_path);
+        if (it != files_.end()) {
+            if (it->second.op == StagedOp::Excluded || it->second.op == StagedOp::KeptDespiteWarning) continue;
+            if (it->second.resolved_finding_ids.count(f.id)) continue;
+            if (f.category == scanner::FindingCategory::Privacy &&
+                f.rule_name == "Local User Home Path" &&
+                it->second.op == StagedOp::Sanitized) {
+                continue;
+            }
+        }
+        switch (f.severity) {
+            case scanner::Severity::Critical: st.active_critical++; break;
+            case scanner::Severity::High: st.active_high++; break;
+            case scanner::Severity::Medium: st.active_medium++; break;
+            case scanner::Severity::Low: st.active_low++; break;
+            case scanner::Severity::Info: break;
+        }
+    }
+
+    for (const auto& cf : scan.cert_findings) {
+        if (!cf.contains_private_key) continue;
+        auto it = files_.find(cf.repo_path);
+        if (it != files_.end() && it->second.op == StagedOp::Excluded) continue;
+        if (cf.decision == scanner::CertDecision::Exclude) continue;
+        st.active_priv_certs++;
+    }
+
+    scanner::SecurityScanner::compute_security_score(
+        st.active_critical, st.active_high, st.active_medium, st.active_low, st.active_priv_certs,
+        st.security_score, st.security_grade);
+    return st;
+}
+
+nlohmann::json StagingStats::to_json() const {
+    return {
+        {"included_count", included_count},
+        {"excluded_count", excluded_count},
+        {"sanitized_count", sanitized_count},
+        {"modified_count", modified_count},
+        {"kept_count", kept_count},
+        {"duplicate_count", duplicate_count},
+        {"active_critical", active_critical},
+        {"active_high", active_high},
+        {"active_medium", active_medium},
+        {"active_low", active_low},
+        {"active_priv_certs", active_priv_certs},
+        {"original_bytes", original_bytes},
+        {"final_bytes", final_bytes},
+        {"bytes_saved", bytes_saved},
+        {"security_score", security_score},
+        {"security_grade", security_grade},
+        {"file_ops", file_ops}
+    };
 }
 
 bool StagingManager::undo_file(const std::string& repo_path) {

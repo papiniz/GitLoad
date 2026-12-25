@@ -63,7 +63,34 @@ static const std::vector<BuiltinRule>& builtin_secret_rules() {
         {"Encryption / Master Key", R"(\b(?:master_key|encryption_key|app_secret|client_secret)\s*[:=]\s*['"]([^'"]{8,})['"])", Severity::High, "high", "YOUR_SECRET_KEY_HERE", "Encryption or client secret detected.", true},
         {"Hardcoded Password Assignment", R"(\b(?:password|passwd|db_password|db_pass|secret_key|api_key|api_secret|access_token)\s*[:=]\s*['"]([^'"]{8,})['"])", Severity::High, "medium", "YOUR_API_KEY_HERE", "Hardcoded password or API key assignment detected.", true},
         {"Firebase Service Account Key", R"("type"\s*:\s*"service_account"[\s\S]{0,400}"private_key")", Severity::Critical, "high", "[SERVICE_ACCOUNT_REMOVED]", "Cloud service account JSON containing private key.", false},
-        {"Generic JWT Token", R"(\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b)", Severity::Medium, "medium", "YOUR_JWT_TOKEN_HERE", "Hardcoded JWT token detected.", false}
+        {"Generic JWT Token", R"(\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b)", Severity::Medium, "medium", "YOUR_JWT_TOKEN_HERE", "Hardcoded JWT token detected.", false},
+        {"Cloudflare API Token", R"(\b(?:CF_API_TOKEN|CLOUDFLARE_API_TOKEN)\s*[:=]\s*['"]?([A-Za-z0-9_\-]{36,})['"]?)", Severity::Critical, "high", "YOUR_CLOUDFLARE_TOKEN_HERE", "Cloudflare API token detected.", true},
+        {"Cloudflare Global API Key", R"(\b(?:CF_API_KEY|CLOUDFLARE_API_KEY)\s*[:=]\s*['"]?([a-f0-9]{37})['"]?)", Severity::Critical, "high", "YOUR_CLOUDFLARE_API_KEY_HERE", "Cloudflare global API key detected.", true},
+        {"DigitalOcean PAT", R"(\bdop_v1_[a-f0-9]{64}\b)", Severity::Critical, "high", "YOUR_DO_TOKEN_HERE", "DigitalOcean personal access token detected.", false},
+        {"DigitalOcean OAuth Token", R"(\bdoo_v1_[a-f0-9]{64}\b)", Severity::Critical, "high", "YOUR_DO_OAUTH_TOKEN_HERE", "DigitalOcean OAuth token detected.", false},
+        {"NPM Access Token", R"(\bnpm_[A-Za-z0-9]{36}\b)", Severity::Critical, "high", "YOUR_NPM_TOKEN_HERE", "NPM registry access token detected.", false},
+        {"PyPI API Token", R"(\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_\-]{40,}\b)", Severity::Critical, "high", "YOUR_PYPI_TOKEN_HERE", "PyPI API token detected.", false},
+        {"Docker Hub PAT", R"(\bdckr_pat_[A-Za-z0-9_\-]{20,}\b)", Severity::Critical, "high", "YOUR_DOCKER_PAT_HERE", "Docker Hub personal access token detected.", false},
+        {"HashiCorp Vault Token", R"(\bhvs\.[A-Za-z0-9_\-]{24,}\b)", Severity::Critical, "high", "YOUR_VAULT_TOKEN_HERE", "HashiCorp Vault service token detected.", false},
+        {"Mailgun API Key", R"(\bkey-[0-9a-zA-Z]{32}\b)", Severity::High, "medium", "YOUR_MAILGUN_KEY_HERE", "Potential Mailgun API key detected.", false},
+        {"Linear API Key", R"(\blin_api_[A-Za-z0-9]{40}\b)", Severity::Critical, "high", "YOUR_LINEAR_API_KEY_HERE", "Linear API key detected.", false},
+        {"Notion Integration Token", R"(\b(?:secret_[A-Za-z0-9]{43}|ntn_[A-Za-z0-9]{40,})\b)", Severity::Critical, "high", "YOUR_NOTION_TOKEN_HERE", "Notion integration token detected.", false},
+        {"HuggingFace Token", R"(\bhf_[A-Za-z0-9]{34,}\b)", Severity::Critical, "high", "YOUR_HF_TOKEN_HERE", "HuggingFace access token detected.", false},
+        {"Replicate API Token", R"(\br8_[A-Za-z0-9]{37,}\b)", Severity::Critical, "high", "YOUR_REPLICATE_TOKEN_HERE", "Replicate API token detected.", false},
+        {"Groq API Key", R"(\bgsk_[A-Za-z0-9]{40,}\b)", Severity::Critical, "high", "YOUR_GROQ_API_KEY_HERE", "Groq API key detected.", false},
+        {"xAI API Key", R"(\bxai-[A-Za-z0-9_\-]{40,}\b)", Severity::Critical, "high", "YOUR_XAI_API_KEY_HERE", "xAI API key detected.", false},
+        {"Perplexity API Key", R"(\bpplx-[A-Za-z0-9]{40,}\b)", Severity::Critical, "high", "YOUR_PERPLEXITY_API_KEY_HERE", "Perplexity API key detected.", false},
+        {"Clerk Live Secret Key", R"(\bCLERK_SECRET_KEY\s*[:=]\s*['"]?(sk_(?:live|test)_[A-Za-z0-9_\-]{16,})['"]?)", Severity::Critical, "high", "YOUR_CLERK_SECRET_KEY_HERE", "Clerk secret key detected.", true},
+        {"Microsoft Teams Webhook", R"(https://[a-z0-9.\-]+\.(?:webhook\.office\.com|logic\.azure\.com)/webhookb2/[^\s'"`]+)", Severity::High, "high", "YOUR_TEAMS_WEBHOOK_URL_HERE", "Microsoft Teams webhook URL detected.", false},
+        {"Google OAuth Client Secret", R"(\bGOCSPX-[A-Za-z0-9_\-]{28}\b)", Severity::Critical, "high", "YOUR_GOOGLE_CLIENT_SECRET_HERE", "Google OAuth client secret detected.", false},
+        {"Databricks PAT", R"(\bdapi[a-f0-9]{32}\b)", Severity::Critical, "high", "YOUR_DATABRICKS_TOKEN_HERE", "Databricks personal access token detected.", false},
+        {"Shopify Admin Token", R"(\bshpat_[a-fA-F0-9]{32}\b)", Severity::Critical, "high", "YOUR_SHOPIFY_TOKEN_HERE", "Shopify Admin API access token detected.", false},
+        {"Square Access Token", R"(\bsq0atp-[0-9A-Za-z\-_]{22}\b)", Severity::Critical, "high", "YOUR_SQUARE_TOKEN_HERE", "Square access token detected.", false},
+        {"Braintree / PayPal Token", R"(access_token\$production\$[0-9a-z]{16}\$[0-9a-f]{32})", Severity::Critical, "high", "YOUR_PAYPAL_TOKEN_HERE", "Production PayPal/Braintree access token detected.", false},
+        {"SignTool Certificate Password", R"(signtool[^\r\n]*\/p\s+['"]?([^\s'"`]+)['"]?)", Severity::Critical, "high", "YOUR_SIGNTOOL_PASSWORD_HERE", "Hardcoded SignTool certificate password detected.", true},
+        {"PFX / Signing Password", R"((?:-Password\b|\bPFX_PASSWORD\b|\bCERT_PASSWORD\b|\bSIGN_PASSWORD\b)\s*[:=\s]\s*['"]?([^\s'"`]{4,})['"]?)", Severity::High, "high", "YOUR_PFX_PASSWORD_HERE", "Hardcoded PFX or code-signing password detected.", true},
+        {"Hardcoded HWID / License Salt", R"(\b(?:hwid_salt|license_secret|license_key_secret|signing_salt)\s*[:=]\s*['"]?([^'"\s]{6,})['"]?)", Severity::High, "high", "YOUR_SALT_HERE", "Hardcoded license or HWID salt detected.", true},
+        {"Hardcoded Webhook / Bot Token", R"(\b(?:webhook_url|bot_token|telegram_token|discord_token)\s*[:=]\s*['"]([^'"]{12,})['"])", Severity::High, "high", "YOUR_WEBHOOK_OR_BOT_TOKEN_HERE", "Hardcoded webhook URL or bot token assignment detected.", true}
     };
     return kRules;
 }
@@ -223,19 +250,33 @@ static PurposeInfo classify_file_purpose(const std::string& repo_path,
         ".ruff_cache", ".next", ".nuxt", ".turbo", ".cache", "coverage", ".gradle"
     };
     static const std::unordered_set<std::string> kIdeDirs = {".idea", ".vs", ".vscode"};
-    static const std::unordered_set<std::string> kBuildDirs = {"dist", "build", "out", "target", "release"};
+    static const std::unordered_set<std::string> kBuildDirs = {
+        "dist", "build", "out", "target", "release", "debug", "x64", "x86", "cmakefiles"
+    };
 
-    if (ext == ".log" || base == "cmakeerror.log" || base == "cmakeoutput.log" || base.find("npm-debug.log") == 0) {
+    if (ext == ".log" || base == "cmakeerror.log" || base == "cmakeoutput.log" ||
+        base.find("npm-debug.log") == 0 || ext == ".lastbuildstate") {
         return {FilePurpose::Temporary, BuildArtifactKind::BuildLog, "Build or debug log file."};
     }
-    if (ext == ".pdb" || ext == ".ilk" || ext == ".map" || ext == ".exp") {
+    if (ext == ".pdb" || ext == ".ilk" || ext == ".map" || ext == ".exp" || ext == ".idb") {
         return {FilePurpose::BuildArtifact, BuildArtifactKind::DebugSymbol, "Debug symbol or linker map artifact."};
     }
-    if (ext == ".obj" || ext == ".o" || ext == ".pch" || ext == ".res" || ext == ".pyc" || ext == ".pyo" || ext == ".tlog") {
-        return {FilePurpose::BuildArtifact, BuildArtifactKind::CompilerIntermediate, "Compiler intermediate artifact."};
+    if (ext == ".obj" || ext == ".o" || ext == ".pch" || ext == ".res" || ext == ".pyc" ||
+        ext == ".pyo" || ext == ".tlog" || ext == ".sbr" || ext == ".bsc" || ext == ".ipch" ||
+        ext == ".aps" || ext == ".ncb" || base == "cmakecache.txt") {
+        return {FilePurpose::BuildArtifact, BuildArtifactKind::CompilerIntermediate, "Compiler or build-system intermediate artifact."};
+    }
+    if (base.size() > 13 && base.rfind(".vcxproj.user") == base.size() - 13) {
+        return {FilePurpose::DevelopmentOnly, BuildArtifactKind::TempFile, "Visual Studio per-user project settings file."};
+    }
+    if (ext == ".suo" || ext == ".user") {
+        return {FilePurpose::DevelopmentOnly, BuildArtifactKind::TempFile, "Visual Studio local user state file."};
     }
     if (ext == ".msi" || ext == ".msix" || ext == ".appx" || (ext == ".exe" && base.find("setup") != std::string::npos)) {
         return {FilePurpose::BuildArtifact, BuildArtifactKind::Installer, "Packaged application installer."};
+    }
+    if (ext == ".sys" || ext == ".drv" || ext == ".cat") {
+        return {FilePurpose::BuildArtifact, BuildArtifactKind::DistributableBinary, "Compiled Windows driver/catalog output artifact."};
     }
     if (base == "thumbs.db" || base == ".ds_store" || base == "desktop.ini" ||
         ext == ".tmp" || ext == ".temp" || ext == ".bak" || ext == ".swp" || ext == ".swo" ||
@@ -324,6 +365,12 @@ static void check_sensitive_filename(const FileScanMeta& meta,
         push(FindingCategory::SensitiveFile, Severity::High, "Database Backup/Dump", "Database backup or dump file may contain sensitive data.", "exclude");
     } else if (base == "passwords.csv" || base == "passwords.txt" || base == "secrets.json" || base == "secrets.yaml") {
         push(FindingCategory::SensitiveFile, Severity::Critical, "Credential Export File", "File name indicates exported passwords or secrets.", "exclude");
+    } else if (base == "terraform.tfstate" || base.rfind("terraform.tfstate.", 0) == 0) {
+        push(FindingCategory::DangerousConfig, Severity::Critical, "Terraform State File",
+             "Terraform state files often store plaintext cloud credentials and infrastructure secrets.", "exclude");
+    } else if (meta.extension == ".tfvars") {
+        push(FindingCategory::DangerousConfig, Severity::High, "Terraform Variables File",
+             "Terraform variable files frequently contain sensitive deployment credentials.", "review");
     }
 }
 
@@ -376,7 +423,7 @@ static void scan_text_content(const FileScanMeta& meta,
     static const std::regex kUncPath(R"(\\\\[A-Za-z0-9_.\-]{2,}\\[A-Za-z0-9_.\-$]+)");
     static const std::regex kHomePath(R"((?:[A-Za-z]:\\Users\\[^\\\s"'`]+|/home/[A-Za-z0-9._\-]+))");
     static const std::regex kPhone(R"(\+\d{1,3}[\s\-]?\(?\d{2,4}\)?[\s\-]?\d{3,4}[\s\-]?\d{4}\b)");
-    static const std::regex kDangerousCfg(R"((?:NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0|verify\s*=\s*False|InsecureSkipVerify\s*:\s*true|Access-Control-Allow-Origin['"]?\s*[:=]\s*['"]\*|DEBUG\s*=\s*True))", std::regex::icase);
+    static const std::regex kDangerousCfg(R"((?:NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0|verify\s*=\s*False|InsecureSkipVerify\s*:\s*true|Access-Control-Allow-Origin['"]?\s*[:=]\s*['"]\*|DEBUG\s*=\s*True|ServerCertificateValidationCallback|DisableCertificateValidation|chmod\s+777|eval\s*\(\s*base64|\b(?:host|bind|listen)\s*[:=]\s*['"]0\.0\.0\.0['"]))", std::regex::icase);
 
     std::istringstream iss(content);
     std::string line_str;
@@ -905,20 +952,77 @@ ScanReport SecurityScanner::scan_discovery(
 
         if (df.is_binary && !df.is_archive) {
             if (!df.extension.empty()) unsup_set.insert(df.extension);
-            SecurityFinding sf;
-            sf.id = "bin_" + crypto::sha256_hex(df.repo_path).substr(0, 10);
-            sf.local_path = df.local_path;
-            sf.repo_path = df.repo_path;
-            sf.category = FindingCategory::Binary;
-            sf.severity = df.is_executable ? Severity::Medium : Severity::Info;
-            sf.confidence = "high";
-            sf.rule_name = df.is_executable ? "Executable Binary (Limited Inspection)" : "Binary File (Limited Inspection)";
-            sf.description = df.is_executable
-                ? "Executable or native binary detected; deep content scanning is limited to header and metadata checks."
-                : "Binary content cannot be fully text-scanned for embedded credentials.";
-            sf.suggested_action = "review";
-            populate_finding_metadata(sf, "Binary magic header & limitation notice");
-            report.findings.push_back(std::move(sf));
+            if (PeInspector::is_pe_extension(df.extension)) {
+                PeInfo pe = PeInspector::inspect_file(df.local_path);
+                meta.pe_info = pe;
+                if (pe.is_pe) {
+                    meta.is_executable = true;
+                    nlohmann::json pe_json = PeInspector::to_json(pe);
+                    if (pe.pdb_leaks_local_path) {
+                        SecurityFinding pf;
+                        pf.id = "pe_pdb_" + crypto::sha256_hex(df.repo_path + pe.pdb_path).substr(0, 10);
+                        pf.local_path = df.local_path;
+                        pf.repo_path = df.repo_path;
+                        pf.category = FindingCategory::Privacy;
+                        pf.severity = Severity::High;
+                        pf.confidence = "high";
+                        pf.rule_name = "PE Binary Leaks Local PDB Path";
+                        pf.description = "Embedded CodeView debug record exposes a local filesystem path: " + pe.pdb_path;
+                        pf.redacted_snippet = pe.pdb_path;
+                        pf.suggested_action = "exclude";
+                        pf.pe_metadata = pe_json;
+                        populate_finding_metadata(pf, "Static PE CodeView RSDS debug inspection",
+                                                  "Debug directory contains a local user directory path.");
+                        report.findings.push_back(std::move(pf));
+                    }
+                    SecurityFinding sf;
+                    sf.id = "pe_" + crypto::sha256_hex(df.repo_path).substr(0, 10);
+                    sf.local_path = df.local_path;
+                    sf.repo_path = df.repo_path;
+                    sf.category = FindingCategory::Binary;
+                    sf.severity = Severity::Medium;
+                    sf.confidence = "high";
+                    sf.rule_name = "PE Binary (" + pe.machine_arch + " · " + pe.subsystem_name + ")";
+                    std::string desc = "Compiled PE image: " + pe.machine_arch + ", subsystem " + pe.subsystem_name +
+                                       ", Authenticode " + std::string(pe.has_authenticode ? "present" : "missing") + ".";
+                    if (!pe.pdb_path.empty()) desc += " Embedded PDB: " + pe.pdb_path;
+                    sf.description = desc;
+                    sf.redacted_snippet = pe.pdb_path;
+                    sf.suggested_action = "review";
+                    sf.pe_metadata = pe_json;
+                    populate_finding_metadata(sf, "Static PE32/PE32+ header & directory inspection",
+                                              "Binary cannot be text-scanned; PE headers and debug metadata were inspected statically.");
+                    report.findings.push_back(std::move(sf));
+                } else {
+                    SecurityFinding sf;
+                    sf.id = "bin_" + crypto::sha256_hex(df.repo_path).substr(0, 10);
+                    sf.local_path = df.local_path;
+                    sf.repo_path = df.repo_path;
+                    sf.category = FindingCategory::Binary;
+                    sf.severity = Severity::Medium;
+                    sf.confidence = "high";
+                    sf.rule_name = "Executable Binary (Limited Inspection)";
+                    sf.description = "Executable or native binary detected; PE header could not be parsed (" + pe.parse_error + ").";
+                    sf.suggested_action = "review";
+                    populate_finding_metadata(sf, "Binary magic header & limitation notice");
+                    report.findings.push_back(std::move(sf));
+                }
+            } else {
+                SecurityFinding sf;
+                sf.id = "bin_" + crypto::sha256_hex(df.repo_path).substr(0, 10);
+                sf.local_path = df.local_path;
+                sf.repo_path = df.repo_path;
+                sf.category = FindingCategory::Binary;
+                sf.severity = df.is_executable ? Severity::Medium : Severity::Info;
+                sf.confidence = "high";
+                sf.rule_name = df.is_executable ? "Executable Binary (Limited Inspection)" : "Binary File (Limited Inspection)";
+                sf.description = df.is_executable
+                    ? "Executable or native binary detected; deep content scanning is limited to header and metadata checks."
+                    : "Binary content cannot be fully text-scanned for embedded credentials.";
+                sf.suggested_action = "review";
+                populate_finding_metadata(sf, "Binary magic header & limitation notice");
+                report.findings.push_back(std::move(sf));
+            }
         }
 
         if (df.is_archive) {
@@ -959,9 +1063,23 @@ ScanReport SecurityScanner::scan_discovery(
     report.coverage_percent = total_count > 0
         ? (static_cast<double>(report.files_inspected) / static_cast<double>(total_count)) * 100.0
         : 100.0;
+    compute_security_score(report.critical_count, report.high_count, report.medium_count,
+                           report.low_count, report.cert_summary.detected_private_key_files,
+                           report.security_score, report.security_grade);
     report.duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t_start).count();
     return report;
+}
+
+void SecurityScanner::compute_security_score(int criticals, int highs, int mediums, int lows, int private_key_certs,
+                                             int& out_score, std::string& out_grade) {
+    int score = 100 - (criticals * 25) - (highs * 12) - (mediums * 5) - (lows * 1) - (private_key_certs * 20);
+    out_score = std::clamp(score, 0, 100);
+    if (out_score >= 90) out_grade = "A";
+    else if (out_score >= 75) out_grade = "B";
+    else if (out_score >= 60) out_grade = "C";
+    else if (out_score >= 40) out_grade = "D";
+    else out_grade = "F";
 }
 
 ScanReport SecurityScanner::scan_paths(
@@ -995,7 +1113,8 @@ nlohmann::json SecurityScanner::finding_to_json(const SecurityFinding& f) {
         {"column", f.column},
         {"redacted_snippet", f.redacted_snippet},
         {"suggested_action", f.suggested_action},
-        {"suggested_placeholder", f.suggested_placeholder}
+        {"suggested_placeholder", f.suggested_placeholder},
+        {"pe_metadata", f.pe_metadata.is_object() ? f.pe_metadata : nlohmann::json(nullptr)}
     };
 }
 
@@ -1015,7 +1134,8 @@ nlohmann::json SecurityScanner::report_to_json(const ScanReport& r) {
             {"build_kind", build_kind_to_string(fm.build_kind)},
             {"purpose_reason", fm.purpose_reason},
             {"sha256", fm.sha256},
-            {"duplicate_of", fm.duplicate_of}
+            {"duplicate_of", fm.duplicate_of},
+            {"pe_info", fm.pe_info.is_pe ? PeInspector::to_json(fm.pe_info) : nlohmann::json(nullptr)}
         });
     }
     nlohmann::json find_arr = nlohmann::json::array();
@@ -1035,6 +1155,8 @@ nlohmann::json SecurityScanner::report_to_json(const ScanReport& r) {
         {"inferred_project_type", r.inferred_project_type},
         {"total_size_bytes", r.total_size_bytes},
         {"inside_git_repo", r.inside_git_repo},
+        {"security_score", r.security_score},
+        {"security_grade", r.security_grade},
         {"telemetry", {
             {"duration_ms", r.duration_ms},
             {"files_inspected", r.files_inspected},

@@ -752,7 +752,54 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                 auto out = scanner::SecurityScanner::report_to_json(report);
                 out["large_files"] = lfs_items;
                 out["remote_head_sha"] = preview_tree_.head_sha;
+                out["stats"] = staging_.get_staging_stats(last_scan_).to_json();
                 reply_ok(id, out);
+                return;
+            }
+
+            if (method == "sanitizer.bulk_action") {
+                std::string action = params.value("action", "");
+                bool include_dist = params.value("include_distributables", false);
+                std::lock_guard<std::mutex> lock(session_mu_);
+                if (!has_scan_) { reply_error(id, "Run scan first."); return; }
+                sanitizer::BulkCleanReport rep;
+                if (action == "full_clean") {
+                    rep = sanitizer::SanitizerEngine::run_full_auto_clean(staging_, last_scan_, include_dist);
+                } else if (action == "sanitize_secrets") {
+                    rep = sanitizer::SanitizerEngine::sanitize_all_secrets(staging_, last_scan_);
+                } else if (action == "clean_junk") {
+                    rep = sanitizer::SanitizerEngine::clean_junk_and_build_artifacts(staging_, last_scan_, include_dist);
+                } else if (action == "anonymize_paths") {
+                    rep = sanitizer::SanitizerEngine::anonymize_all_local_paths(staging_, last_scan_);
+                } else if (action == "deduplicate") {
+                    rep = sanitizer::SanitizerEngine::deduplicate_staged_files(staging_, last_scan_);
+                } else if (action == "generate_gitignore") {
+                    rep = sanitizer::SanitizerEngine::generate_smart_gitignore(staging_, last_scan_);
+                } else if (action == "reset_all") {
+                    staging_.reset_all(last_scan_);
+                    for (auto& f : last_scan_.findings) f.upload_status = "pending";
+                    for (auto& cf : last_scan_.cert_findings) cf.decision = scanner::CertDecision::PendingReview;
+                    last_scan_.cert_summary = scanner::CertFilter::summarize(last_scan_.cert_findings);
+                    rep.actions.push_back("Reset staging to original scan snapshot.");
+                } else {
+                    reply_error(id, "Unknown bulk action: " + action);
+                    return;
+                }
+                nlohmann::json cert_arr = nlohmann::json::array();
+                for (const auto& cf : last_scan_.cert_findings) cert_arr.push_back(scanner::CertFilter::finding_to_json(cf));
+                reply_ok(id, {
+                    {"report", rep.to_json()},
+                    {"stats", staging_.get_staging_stats(last_scan_).to_json()},
+                    {"cert_findings", cert_arr},
+                    {"cert_summary", scanner::CertFilter::summary_to_json(last_scan_.cert_summary)}
+                });
+                return;
+            }
+
+            if (method == "staging.stats") {
+                std::lock_guard<std::mutex> lock(session_mu_);
+                if (!has_scan_) { reply_error(id, "Run scan first."); return; }
+                reply_ok(id, staging_.get_staging_stats(last_scan_).to_json());
                 return;
             }
 
@@ -770,7 +817,8 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                     {"secrets_sanitized", res.secrets_sanitized},
                     {"warnings_flagged", res.warnings_flagged},
                     {"git_history_revocation_warning", res.git_history_revocation_warning},
-                    {"notes", res.notes}
+                    {"notes", res.notes},
+                    {"stats", staging_.get_staging_stats(last_scan_).to_json()}
                 });
                 return;
             }
@@ -793,7 +841,8 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                 reply_ok(id, {
                     {"excluded_count", excluded},
                     {"cert_findings", cert_arr},
-                    {"cert_summary", scanner::CertFilter::summary_to_json(last_scan_.cert_summary)}
+                    {"cert_summary", scanner::CertFilter::summary_to_json(last_scan_.cert_summary)},
+                    {"stats", staging_.get_staging_stats(last_scan_).to_json()}
                 });
                 return;
             }
@@ -806,7 +855,8 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                 reply_ok(id, {
                     {"included_distributables", res.included_distributables},
                     {"excluded_artifacts", res.excluded_artifacts},
-                    {"logs_kept_excluded", res.logs_kept_excluded}
+                    {"logs_kept_excluded", res.logs_kept_excluded},
+                    {"stats", staging_.get_staging_stats(last_scan_).to_json()}
                 });
                 return;
             }
@@ -826,28 +876,36 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                         break;
                     }
                 }
-                reply_ok(id, {{"ok", ok}});
+                reply_ok(id, {
+                    {"ok", ok},
+                    {"stats", has_scan_ ? staging_.get_staging_stats(last_scan_).to_json() : nlohmann::json(nullptr)}
+                });
                 return;
             }
 
             if (method == "sanitizer.file_action") {
                 std::string action = params.value("action", "");
                 std::string rp = params.value("repo_path", "");
+                std::string fref = params.value("finding_id", "");
                 std::lock_guard<std::mutex> lock(session_mu_);
                 bool ok = false;
-                if (action == "exclude") ok = staging_.exclude_file(rp, params.value("reason", "Manually excluded by user."));
+                if (action == "exclude") ok = staging_.exclude_file(rp, params.value("reason", "Manually excluded by user."), fref);
                 else if (action == "exclude_dir") ok = staging_.exclude_directory(rp, params.value("reason", "Directory excluded by user."));
                 else if (action == "restore") ok = staging_.restore_file(rp);
                 else if (action == "keep") ok = staging_.keep_despite_warning(rp, params.value("reason", "Manually approved despite warning."));
-                else if (action == "replace_secret") ok = staging_.replace_secret_on_line(rp, params.value("line", 0), params.value("placeholder", "YOUR_API_KEY_HERE"), params.value("reason", "Secret replaced with placeholder."));
-                else if (action == "remove_line") ok = staging_.remove_line(rp, params.value("line", 0), params.value("reason", "Sensitive line removed."));
+                else if (action == "replace_secret") ok = staging_.replace_secret_on_line(rp, params.value("line", 0), params.value("placeholder", "YOUR_API_KEY_HERE"), params.value("reason", "Secret replaced with placeholder."), fref);
+                else if (action == "remove_line") ok = staging_.remove_line(rp, params.value("line", 0), params.value("reason", "Sensitive line removed."), fref);
+                else if (action == "anonymize_paths") ok = staging_.anonymize_local_paths_in_file(rp) > 0;
                 else if (action == "undo") ok = staging_.undo_file(rp);
                 else if (action == "set_lfs") ok = staging_.set_lfs_tracked(rp, params.value("enabled", true));
                 else if (action == "add_ignore") {
                     db_.add_ignore_rule(params.value("pattern", rp), params.value("rule_type", "filename"));
                     ok = true;
                 }
-                reply_ok(id, {{"ok", ok}});
+                reply_ok(id, {
+                    {"ok", ok},
+                    {"stats", has_scan_ ? staging_.get_staging_stats(last_scan_).to_json() : nlohmann::json(nullptr)}
+                });
                 return;
             }
 
@@ -932,8 +990,33 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                 std::lock_guard<std::mutex> lock(session_mu_);
                 if (!has_scan_) { reply_error(id, "Run scan first."); return; }
 
+                std::string next_owner = params.value("owner", target_owner_);
+                std::string next_repo = params.value("repo", target_repo_);
+                std::string next_branch = params.value("branch", target_branch_);
+                if (params.contains("mode")) {
+                    upload_mode_ = upload::UploadEngine::mode_from_string(params["mode"].get<std::string>());
+                }
+                if (params.contains("sync_remote_dir")) {
+                    sync_remote_dir_ = params["sync_remote_dir"].get<std::string>();
+                }
+
+                bool target_changed = (next_owner != target_owner_ || next_repo != target_repo_ || next_branch != target_branch_);
+                target_owner_ = next_owner;
+                target_repo_ = next_repo;
+                target_branch_ = next_branch.empty() ? "main" : next_branch;
+
+                if (target_changed) {
+                    if (!target_owner_.empty() && !target_repo_.empty()) {
+                        preview_tree_ = repos_->fetch_recursive_tree(target_owner_, target_repo_, target_branch_);
+                    } else {
+                        preview_tree_ = {};
+                        preview_tree_.ok = true;
+                        preview_tree_.empty_repo = true;
+                    }
+                }
+
                 bool remote_changed = false;
-                if (!preview_tree_.empty_repo && !preview_tree_.head_sha.empty() && !target_owner_.empty() && !target_repo_.empty()) {
+                if (!target_changed && !preview_tree_.empty_repo && !preview_tree_.head_sha.empty() && !target_owner_.empty() && !target_repo_.empty()) {
                     auto cur = repos_->get_branch_head_sha(target_owner_, target_repo_, target_branch_);
                     if (cur && *cur != preview_tree_.head_sha) remote_changed = true;
                 }

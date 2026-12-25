@@ -34,6 +34,7 @@ export const App: React.FC = () => {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [history, setHistory] = useState<Array<{ id: number; owner: string; repo: string; branch: string; commit_sha: string; commit_message: string; timestamp: string; status: string; final_size: number; commit_url?: string }>>([]);
   const [uploadTarget, setUploadTarget] = useState({ owner: '', repo: '', branch: 'main' });
+  const [explorerTargetPath, setExplorerTargetPath] = useState('');
   const [updateTag, setUpdateTag] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
@@ -176,11 +177,21 @@ export const App: React.FC = () => {
               initialRepo={uploadTarget.repo}
               initialBranch={uploadTarget.branch}
               defaultCertMode={defaultCertMode}
+              onOpenInExplorer={(rp) => { setExplorerTargetPath(rp); setView('explorer'); }}
             />
           )}
-          {view === 'explorer' && <FileExplorerView />}
+          {view === 'explorer' && (
+            <FileExplorerView
+              initialPath={explorerTargetPath}
+              onInitialPathConsumed={() => setExplorerTargetPath('')}
+            />
+          )}
           {view === 'readme' && <ReadmeEditorView />}
-          {view === 'security' && <SecurityCenterView />}
+          {view === 'security' && (
+            <SecurityCenterView
+              onOpenInExplorer={(rp) => { setExplorerTargetPath(rp); setView('explorer'); }}
+            />
+          )}
           {view === 'history' && <HistoryView />}
           {view === 'settings' && (
             <SettingsView lang={lang} onLangChange={setLang} account={account} onAccountChanged={loadAccountAndRepos} version={version} />

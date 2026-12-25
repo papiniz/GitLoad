@@ -67,3 +67,40 @@ TEST_CASE("Final Security Gate blocks unresolved criticals, unexpected staging f
     fs::remove_all(dir);
     fs::remove_all(stage_root);
 }
+
+TEST_CASE("Final Security Gate blocks .sys driver binary unless explicitly kept") {
+    auto dir = fs::temp_directory_path() / ("gitload_sys_" + gitload::crypto::random_hex_id(4));
+    auto stage_root = fs::temp_directory_path() / ("gitload_sstg_" + gitload::crypto::random_hex_id(4));
+    fs::create_directories(dir);
+
+    {
+        std::ofstream ofs(dir / "driver.sys", std::ios::binary);
+        ofs.write("MZ\x90\x00\x03\x00\x00\x00", 8);
+    }
+
+    gitload::scanner::SourceMapping sm{gitload::path_utils::wide_to_utf8(dir.wstring()), "", true};
+    auto report = gitload::scanner::SecurityScanner::scan_paths({sm});
+
+    gitload::sanitizer::StagingManager staging(stage_root);
+    REQUIRE(staging.create_session("sys1"));
+    REQUIRE(staging.populate_from_scan(report));
+
+    auto gate1 = gitload::upload::UploadEngine::run_final_security_gate(
+        staging, {}, {}, gitload::scanner::CertFilterMode::ManualReview, {}, false);
+    CHECK(gate1.blocked);
+
+    bool bin_check_failed = false;
+    for (const auto& c : gate1.checks) {
+        if (c.name == "No unexpected executable/dump binaries" && !c.passed) bin_check_failed = true;
+    }
+    CHECK(bin_check_failed);
+
+    REQUIRE(staging.keep_despite_warning("driver.sys", "Approved test driver"));
+    auto gate2 = gitload::upload::UploadEngine::run_final_security_gate(
+        staging, {}, {}, gitload::scanner::CertFilterMode::ManualReview, {}, false);
+    CHECK(gate2.passed);
+
+    staging.destroy_session();
+    fs::remove_all(dir);
+    fs::remove_all(stage_root);
+}

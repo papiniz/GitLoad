@@ -3,6 +3,7 @@
 #include "core/database.h"
 #include "scanner/cert_filter.h"
 #include "scanner/fs_scanner.h"
+#include "scanner/pe_inspector.h"
 
 #include <nlohmann/json.hpp>
 #include <string>
@@ -78,6 +79,7 @@ struct SecurityFinding {
     std::string suggested_action;
     std::string suggested_placeholder;
     std::string raw_match_sha256;
+    nlohmann::json pe_metadata;
 };
 
 struct FileScanMeta {
@@ -94,6 +96,7 @@ struct FileScanMeta {
     std::string purpose_reason;
     std::string sha256;
     std::string duplicate_of;
+    PeInfo pe_info;
 };
 
 struct ScanReport {
@@ -117,6 +120,8 @@ struct ScanReport {
     int medium_count = 0;
     int low_count = 0;
     int info_count = 0;
+    int security_score = 100;
+    std::string security_grade = "A";
 };
 
 class SecurityScanner {
@@ -125,6 +130,8 @@ public:
     static std::string severity_to_string(Severity s);
     static std::string purpose_to_string(FilePurpose p);
     static std::string build_kind_to_string(BuildArtifactKind k);
+    static void compute_security_score(int criticals, int highs, int mediums, int lows, int private_key_certs,
+                                       int& out_score, std::string& out_grade);
 
     static ScanReport scan_discovery(
         const DiscoveryResult& disc,

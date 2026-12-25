@@ -166,7 +166,11 @@ FinalGateReport UploadEngine::run_final_security_gate(
         if (df.size_bytes > git::LfsManager::kGithubHardBytes && !sf.lfs_tracked && !allow_lfs_for_oversized) {
             oversized_blocked++;
         }
-        if (df.is_binary && (df.extension == ".exe" || df.extension == ".dll" || df.extension == ".dmp" || df.extension == ".mdmp")) {
+        static const std::unordered_set<std::string> kBlockedBinaryExts = {
+            ".exe", ".dll", ".sys", ".drv", ".ocx", ".scr", ".efi",
+            ".dmp", ".mdmp", ".pdb", ".ilk", ".so", ".dylib"
+        };
+        if (df.is_binary && kBlockedBinaryExts.count(df.extension)) {
             if (sf.op != sanitizer::StagedOp::KeptDespiteWarning) {
                 unexpected_binaries++;
             }

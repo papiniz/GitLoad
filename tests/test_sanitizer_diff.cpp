@@ -95,3 +95,77 @@ TEST_CASE("Sanitizer modifies only isolated staging, preserves originals, redact
     fs::remove_all(dir);
     fs::remove_all(stage_root);
 }
+
+TEST_CASE("Bulk cleaners sanitize secrets, anonymize local paths, deduplicate, generate gitignore, and reset") {
+    using namespace gitload::scanner;
+    using namespace gitload::sanitizer;
+
+    auto dir = fs::temp_directory_path() / ("gitload_bulk_" + gitload::crypto::random_hex_id(4));
+    auto stage_root = fs::temp_directory_path() / ("gitload_bstg_" + gitload::crypto::random_hex_id(4));
+    fs::create_directories(dir);
+
+    std::string fake_tok = std::string("gh") + "p_" + "1a2B3c4D5e6F7g8H9i0J1k2L3m4N5o6P7q8R";
+    {
+        std::ofstream ofs(dir / "main.cpp", std::ios::binary);
+        ofs << "// path: C:\\Users\\papiniz\\secret\\proj\n"
+            << "const char* tok = \"" << fake_tok << "\";\n";
+    }
+    {
+        std::ofstream ofs(dir / "dup_a.txt", std::ios::binary);
+        ofs << "exact same bytes 1234567890\n";
+    }
+    {
+        std::ofstream ofs(dir / "dup_b.txt", std::ios::binary);
+        ofs << "exact same bytes 1234567890\n";
+    }
+    {
+        std::ofstream ofs(dir / "App.vcxproj.user", std::ios::binary);
+        ofs << "<Project />\n";
+    }
+
+    SourceMapping sm{gitload::path_utils::wide_to_utf8(dir.wstring()), "", true};
+    auto report = SecurityScanner::scan_paths({sm});
+
+    StagingManager staging(stage_root);
+    REQUIRE(staging.create_session("b1"));
+    REQUIRE(staging.populate_from_scan(report));
+
+    auto st_before = staging.get_staging_stats(report);
+    CHECK(st_before.security_score < 90);
+    CHECK(st_before.duplicate_count == 1);
+
+    auto sec_rep = SanitizerEngine::sanitize_all_secrets(staging, report);
+    CHECK(sec_rep.secrets_sanitized >= 1);
+
+    auto path_rep = SanitizerEngine::anonymize_all_local_paths(staging, report);
+    CHECK(path_rep.paths_anonymized >= 1);
+    auto staged_cpp = staging.read_staged_text("main.cpp");
+    REQUIRE(staged_cpp.has_value());
+    CHECK(staged_cpp->find("YOUR_USER") != std::string::npos);
+    CHECK(staged_cpp->find("papiniz") == std::string::npos);
+    CHECK(staged_cpp->find(fake_tok) == std::string::npos);
+
+    auto path_rep2 = SanitizerEngine::anonymize_all_local_paths(staging, report);
+    CHECK(path_rep2.paths_anonymized == 0);
+
+    auto dup_rep = SanitizerEngine::deduplicate_staged_files(staging, report);
+    CHECK(dup_rep.duplicates_excluded == 1);
+
+    auto gi_rep = SanitizerEngine::generate_smart_gitignore(staging, report);
+    CHECK(gi_rep.gitignore_generated);
+    auto gi_text = staging.read_staged_text(".gitignore");
+    REQUIRE(gi_text.has_value());
+    CHECK(gi_text->find("*.vcxproj.user") != std::string::npos);
+    CHECK(gi_text->find(".env") != std::string::npos);
+
+    auto st_after = staging.get_staging_stats(report);
+    CHECK(st_after.security_score > st_before.security_score);
+
+    REQUIRE(staging.reset_all(report));
+    CHECK(staging.files().at("dup_b.txt").op == StagedOp::Included);
+    CHECK(staging.files().count(".gitignore") == 0);
+
+    staging.destroy_session();
+    fs::remove_all(dir);
+    fs::remove_all(stage_root);
+}

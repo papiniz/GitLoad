@@ -12,35 +12,19 @@ import {
   Undo2
 } from 'lucide-react';
 import { formatBytes, onEvent, rpc, sendDroppedFiles } from '../bridge/api';
-import { CertFilterPanel, type CertFinding, type CertSummary } from '../components/CertFilterPanel';
+import { type CertSummary } from '../components/CertFilterPanel';
 import { DiffViewer, type DiffLine } from '../components/DiffViewer';
+import {
+  SecurityCleanerWorkspace,
+  type LargeFileItem,
+  type ScanResponse,
+  type StagingStats
+} from '../components/SecurityCleanerWorkspace';
 
 interface Mapping {
   local_path: string;
   dest_prefix: string;
   is_directory: boolean;
-}
-
-interface SecurityFinding {
-  id: string;
-  repo_path: string;
-  category: string;
-  severity: string;
-  confidence_label?: string;
-  rule_name: string;
-  description: string;
-  line: number;
-  redacted_snippet: string;
-  suggested_action: string;
-  suggested_placeholder: string;
-}
-
-interface LargeFile {
-  repo_path: string;
-  size_formatted: string;
-  requires_lfs: boolean;
-  recommended_method: string;
-  limitation_note: string;
 }
 
 interface DiffReport {
@@ -95,15 +79,17 @@ interface Props {
   initialRepo: string;
   initialBranch: string;
   defaultCertMode: string;
+  onOpenInExplorer?: (repoPath: string) => void;
 }
 
-const EMPTY_CERT: CertSummary = {
-  detected_certificate_files: 0, detected_private_key_files: 0,
-  included_files: 0, excluded_files: 0, manually_approved_files: 0,
-  unknown_crypto_files: 0, pending_review_files: 0
-};
-
-export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initialRepo, initialBranch, defaultCertMode }) => {
+export const UploadPipelineView: React.FC<Props> = ({
+  repos,
+  initialOwner,
+  initialRepo,
+  initialBranch,
+  defaultCertMode,
+  onOpenInExplorer
+}) => {
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [owner, setOwner] = useState(initialOwner);
   const [repo, setRepo] = useState(initialRepo);
@@ -118,13 +104,10 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
   const [notice, setNotice] = useState('');
   const [progress, setProgress] = useState({ pct: 0, stage: '' });
 
-  const [findings, setFindings] = useState<SecurityFinding[]>([]);
-  const [certFindings, setCertFindings] = useState<CertFinding[]>([]);
-  const [certSummary, setCertSummary] = useState<CertSummary>(EMPTY_CERT);
+  const [scanData, setScanData] = useState<ScanResponse | null>(null);
+  const [stats, setStats] = useState<StagingStats | null>(null);
   const [certMode, setCertMode] = useState(defaultCertMode || 'manual_review');
-  const [largeFiles, setLargeFiles] = useState<LargeFile[]>([]);
-  const [projectType, setProjectType] = useState('');
-  const [insideGitRepo, setInsideGitRepo] = useState(false);
+  const [largeFiles, setLargeFiles] = useState<LargeFileItem[]>([]);
   const [includeDist, setIncludeDist] = useState(false);
 
   const [diffReport, setDiffReport] = useState<DiffReport | null>(null);
@@ -171,52 +154,21 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
     if (!mappings.length) { setErr('Select at least one file or folder.'); return; }
     setBusy(true);
     try {
-      const res = await rpc<{
-        findings: SecurityFinding[];
-        cert_findings: CertFinding[];
-        cert_summary: CertSummary;
-        large_files: LargeFile[];
-        inferred_project_type: string;
-        inside_git_repo: boolean;
-      }>('scan.run', {
+      const res = await rpc<ScanResponse & { large_files: LargeFileItem[] }>('scan.run', {
         mappings, owner, repo, branch, mode, sync_remote_dir: syncDir, cert_mode: certMode, create_staging: true
       });
-      setFindings(res.findings || []);
-      setCertFindings(res.cert_findings || []);
-      setCertSummary(res.cert_summary || EMPTY_CERT);
+      setScanData(res);
+      setStats(res.stats || null);
       setLargeFiles(res.large_files || []);
-      setProjectType(res.inferred_project_type || '');
-      setInsideGitRepo(Boolean(res.inside_git_repo));
       setStep(2);
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   };
 
-  const applyPolicy = async (policy: 'safe' | 'recommended' | 'manual') => {
-    setErr(''); setBusy(true);
-    try {
-      const res = await rpc<{ files_excluded: number; secrets_sanitized: number; git_history_revocation_warning: boolean }>(
-        'sanitizer.apply_policy', { policy }
-      );
-      setNotice(`Applied: ${res.files_excluded} excluded, ${res.secrets_sanitized} sanitized.` +
-        (res.git_history_revocation_warning ? ' Revoke previously committed credentials.' : ''));
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const applyBuild = async (inc: boolean) => {
-    setIncludeDist(inc);
-    try {
-      const res = await rpc<{ included_distributables: number; excluded_artifacts: number; logs_kept_excluded: number }>(
-        'sanitizer.apply_build_filter', { include_distributables: inc }
-      );
-      setNotice(`Build filter: ${res.included_distributables} distributable(s) included, ${res.excluded_artifacts} excluded (${res.logs_kept_excluded} log(s) kept excluded).`);
-    } catch (e) { setErr((e as Error).message); }
-  };
-
   const fileAction = async (action: string, repoPath: string, extra: Record<string, unknown> = {}) => {
     try {
-      await rpc('sanitizer.file_action', { action, repo_path: repoPath, ...extra });
+      const res = await rpc<{ ok: boolean; stats?: StagingStats }>('sanitizer.file_action', { action, repo_path: repoPath, ...extra });
+      if (res.stats) setStats(res.stats);
       setNotice(`Updated ${repoPath}.`);
       if (step === 3) await generateDiff();
     } catch (e) { setErr((e as Error).message); }
@@ -233,13 +185,24 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
     finally { setBusy(false); }
   };
 
-  const runFinalGate = async () => {
+  const runFinalGate = async (overrideTarget?: { owner: string; repo: string; branch: string }) => {
     setErr(''); setBusy(true);
+    const nextOwner = overrideTarget?.owner ?? owner;
+    const nextRepo = overrideTarget?.repo ?? repo;
+    const nextBranch = overrideTarget?.branch ?? branch;
     try {
-      const res = await rpc<GateReport>('gate.run');
+      const res = await rpc<GateReport>('gate.run', {
+        owner: nextOwner,
+        repo: nextRepo,
+        branch: nextBranch,
+        mode,
+        sync_remote_dir: syncDir
+      });
       setGateReport(res);
-      setConfirmDestructive(false);
-      setOverrideCriticals(false);
+      if (!overrideTarget) {
+        setConfirmDestructive(false);
+        setOverrideCriticals(false);
+      }
       setStep(4);
     } catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
@@ -324,6 +287,12 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
                 <input className="gl-input font-mono-ui w-[220px]" placeholder="docs" value={syncDir} onChange={(e) => setSyncDir(e.target.value)} />
               </div>
             )}
+            {(!owner || !repo) && (
+              <div className="gl-alert gl-alert-warning">
+                <AlertTriangle size={14} className="shrink-0" />
+                No target repository selected yet. You can scan locally now and pick a repository before Final Approval.
+              </div>
+            )}
             {mode === 'replace_repository' && (
               <div className="gl-alert gl-alert-danger">
                 <AlertTriangle size={14} /> Destructive mode: remote files missing from staging will be deleted from <span className="font-mono-ui">{branch}</span>.
@@ -397,101 +366,31 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
         </div>
       )}
 
-      {step === 2 && (
+      {step === 2 && scanData && (
         <div className="flex flex-col gap-3">
-          <div className="gl-surface px-4 py-3 flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-[13px] font-semibold">Scan &amp; Cleanup</span>
-              <span className="gl-badge gl-badge-accent">{projectType || 'general'}</span>
-              <span className="gl-badge">{findings.length} finding(s)</span>
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <label className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] mr-2 cursor-pointer">
-                <input type="checkbox" className="accent-[#3b82f6]" checked={includeDist} onChange={(e) => applyBuild(e.target.checked)} />
-                Include distributables (logs excluded)
-              </label>
-              <button className="gl-btn gl-btn-sm" disabled={busy} onClick={() => applyPolicy('safe')}>Safe Exclusions</button>
-              <button className="gl-btn gl-btn-sm gl-btn-primary" disabled={busy} onClick={() => applyPolicy('recommended')}>Recommended Cleanup</button>
-              <button className="gl-btn gl-btn-sm" disabled={busy} onClick={() => applyPolicy('manual')}>Manual</button>
-            </div>
-          </div>
-
-          {insideGitRepo && (
-            <div className="gl-alert gl-alert-warning">
-              <AlertTriangle size={14} className="shrink-0" />
-              Removing a secret from the next commit does not erase it from prior Git history. Revoke exposed credentials.
-            </div>
-          )}
-
-          {largeFiles.length > 0 && (
-            <div className="gl-surface overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] text-[12.5px] font-semibold">Large Files &amp; Git LFS</div>
-              <table className="gl-table">
-                <thead><tr><th>Path</th><th>Size</th><th>Recommended</th><th>Note</th><th></th></tr></thead>
-                <tbody>
-                  {largeFiles.map((lf) => (
-                    <tr key={lf.repo_path}>
-                      <td className="font-mono-ui">{lf.repo_path}</td>
-                      <td>{lf.size_formatted}</td>
-                      <td><span className="gl-badge gl-badge-warning">{lf.recommended_method}</span></td>
-                      <td className="text-[var(--text-secondary)]">{lf.limitation_note}</td>
-                      <td><button className="gl-btn gl-btn-sm" onClick={() => fileAction('set_lfs', lf.repo_path, { enabled: true })}>Track LFS</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <CertFilterPanel
-            mode={certMode}
-            findings={certFindings}
-            summary={certSummary}
-            onModeChange={async (m) => {
-              setCertMode(m);
-              const res = await rpc<{ cert_findings: CertFinding[]; cert_summary: CertSummary }>('sanitizer.apply_cert_filter', { mode: m });
-              setCertFindings(res.cert_findings); setCertSummary(res.cert_summary);
+          <SecurityCleanerWorkspace
+            scan={scanData}
+            stats={stats}
+            certMode={certMode}
+            includeDist={includeDist}
+            largeFiles={largeFiles}
+            onOpenInExplorer={onOpenInExplorer}
+            onNotify={(msg, isErr) => {
+              if (isErr) { setErr(msg); }
+              else { setErr(''); setNotice(msg); }
             }}
-            onDecisionChange={async (rp, d) => {
-              const res = await rpc<{ cert_findings: CertFinding[]; cert_summary: CertSummary }>('sanitizer.apply_cert_filter', { mode: certMode, overrides: { [rp]: d } });
-              setCertFindings(res.cert_findings); setCertSummary(res.cert_summary);
+            onScanUpdate={(patch) => {
+              if (patch.stats) setStats(patch.stats);
+              if (patch.cert_mode) setCertMode(patch.cert_mode);
+              if (typeof patch.include_dist === 'boolean') setIncludeDist(patch.include_dist);
+              setScanData((prev) => prev ? {
+                ...prev,
+                cert_findings: patch.cert_findings ?? prev.cert_findings,
+                cert_summary: patch.cert_summary ?? prev.cert_summary,
+                findings: patch.findings ?? prev.findings
+              } : prev);
             }}
           />
-
-          <div className="gl-surface overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] text-[12.5px] font-semibold">Findings</div>
-            {findings.length === 0 ? (
-              <div className="p-4 text-[var(--text-muted)]">No findings detected.</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="gl-table">
-                  <thead><tr><th>Severity</th><th>File</th><th>Rule</th><th>Snippet</th><th>Actions</th></tr></thead>
-                  <tbody>
-                    {findings.slice(0, 150).map((f) => (
-                      <tr key={f.id}>
-                        <td><span className={`gl-badge gl-badge-${f.severity}`}>{f.severity}</span></td>
-                        <td className="font-mono-ui">{f.repo_path}{f.line > 0 ? `:${f.line}` : ''}</td>
-                        <td>
-                          <div className="font-medium">{f.rule_name}</div>
-                          <div className="text-[11px] text-[var(--text-muted)]">{f.description}</div>
-                        </td>
-                        <td className="font-mono-ui text-[11px] text-[var(--text-muted)]">{f.redacted_snippet || '—'}</td>
-                        <td>
-                          <div className="flex items-center gap-1">
-                            {f.suggested_action === 'replace_secret' && f.line > 0 && (
-                              <button className="gl-btn gl-btn-sm gl-btn-primary" onClick={() => fileAction('replace_secret', f.repo_path, { line: f.line, placeholder: f.suggested_placeholder })}>Sanitize</button>
-                            )}
-                            <button className="gl-btn gl-btn-sm" onClick={() => fileAction('exclude', f.repo_path, { reason: f.description })}>Exclude</button>
-                            <button className="gl-btn gl-btn-sm gl-btn-ghost" onClick={() => fileAction('keep', f.repo_path)}>Keep</button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
 
           <div className="flex justify-between">
             <button className="gl-btn" onClick={() => setStep(1)}>Back</button>
@@ -558,12 +457,28 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
 
           <div className="flex justify-between">
             <button className="gl-btn" onClick={() => setStep(2)}>Back</button>
-            <button className="gl-btn gl-btn-primary" disabled={busy} onClick={runFinalGate}>Run Final Security Gate</button>
+            <button className="gl-btn gl-btn-primary" disabled={busy} onClick={() => runFinalGate()}>Run Final Security Gate</button>
           </div>
         </div>
       )}
 
-      {step === 4 && gateReport && (
+      {step === 4 && gateReport && (() => {
+        const missingRepo = !gateReport.plan.owner || !gateReport.plan.repo;
+        const missingMsg = !commitMsg.trim();
+        const needsDestrConfirm = gateReport.plan.mode === 'replace_repository' && !confirmDestructive;
+        const needsOverride = gateReport.blocked && !overrideCriticals;
+        const blockerReason = missingRepo
+          ? 'Select a target repository before publishing.'
+          : missingMsg
+          ? 'Enter a commit message.'
+          : needsDestrConfirm
+          ? 'Confirm destructive deletion of remote files.'
+          : needsOverride
+          ? 'Resolve failed gate checks or explicitly override remaining warnings.'
+          : '';
+        const publishDisabled = busy || Boolean(blockerReason);
+
+        return (
         <div className="flex flex-col gap-3">
           <div className={`gl-alert ${gateReport.passed ? 'gl-alert-success' : 'gl-alert-danger'}`}>
             {gateReport.passed
@@ -589,8 +504,47 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
 
             <div className="gl-surface p-4 flex flex-col gap-2.5 text-[12.5px]">
               <div className="font-semibold text-[13px]">Final Publishing Summary</div>
-              <div>Repository: <span className="font-mono-ui">{gateReport.plan.owner}/{gateReport.plan.repo}</span></div>
-              <div>Branch: <span className="font-mono-ui">{gateReport.plan.branch}</span></div>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11.5px] text-[var(--text-secondary)]">Target Repository</label>
+                  <select
+                    className={`gl-select ${missingRepo ? '!border-[rgba(245,158,11,0.55)]' : ''}`}
+                    value={owner && repo ? `${owner}/${repo}` : ''}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const f = repos.find((r) => r.full_name === e.target.value);
+                      if (f) {
+                        const nb = f.default_branch || 'main';
+                        setOwner(f.owner);
+                        setRepo(f.name);
+                        setBranch(nb);
+                        runFinalGate({ owner: f.owner, repo: f.name, branch: nb });
+                      } else {
+                        setOwner('');
+                        setRepo('');
+                        runFinalGate({ owner: '', repo: '', branch });
+                      }
+                    }}
+                  >
+                    <option value="">Select repository...</option>
+                    {repos.map((r) => <option key={r.full_name} value={r.full_name}>{r.full_name}</option>)}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11.5px] text-[var(--text-secondary)]">Branch</label>
+                  <input
+                    className="gl-input font-mono-ui"
+                    value={branch}
+                    disabled={busy}
+                    onChange={(e) => setBranch(e.target.value)}
+                    onBlur={() => {
+                      if (owner && repo && branch.trim() && branch !== gateReport.plan.branch) {
+                        runFinalGate({ owner, repo, branch: branch.trim() });
+                      }
+                    }}
+                  />
+                </div>
+              </div>
               <div>Changes: +{gateReport.plan.files_to_add.length} added, ~{gateReport.plan.files_to_modify.length} modified, -{gateReport.plan.files_to_delete.length} deleted</div>
               <div>Size: <span className="font-mono-ui">{formatBytes(gateReport.plan.estimated_size)}</span></div>
               <label className="text-[11.5px] text-[var(--text-secondary)] mt-1">Commit Message</label>
@@ -617,19 +571,26 @@ export const UploadPipelineView: React.FC<Props> = ({ repos, initialOwner, initi
             </div>
           )}
 
-          <div className="flex justify-between">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <button className="gl-btn" disabled={busy} onClick={() => setStep(3)}>Back</button>
-            <button
-              className="gl-btn gl-btn-primary"
-              disabled={busy || !commitMsg.trim() || !gateReport.plan.owner || !gateReport.plan.repo ||
-                (gateReport.blocked && !overrideCriticals) || (gateReport.plan.mode === 'replace_repository' && !confirmDestructive)}
-              onClick={publishNow}
-            >
-              {busy ? 'Publishing...' : 'Approve & Publish'}
-            </button>
+            <div className="flex items-center gap-3 flex-wrap">
+              {blockerReason && (
+                <span className="text-[12px] text-[#fcd34d] flex items-center gap-1.5">
+                  <AlertTriangle size={13} className="shrink-0" /> {blockerReason}
+                </span>
+              )}
+              <button
+                className="gl-btn gl-btn-primary"
+                disabled={publishDisabled}
+                onClick={publishNow}
+              >
+                {busy ? 'Publishing...' : 'Approve & Publish'}
+              </button>
+            </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {step === 5 && publishResult && (
         <div className="gl-surface p-6 flex flex-col gap-3 max-w-[560px]">

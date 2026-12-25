@@ -104,6 +104,7 @@ set(GITLOAD_CORE_SOURCES
     src/auth/github_auth.cpp
     src/github/repo_manager.cpp
     src/scanner/cert_filter.cpp
+    src/scanner/pe_inspector.cpp
     src/scanner/fs_scanner.cpp
     src/scanner/security_scanner.cpp
     src/sanitizer/staging_manager.cpp
