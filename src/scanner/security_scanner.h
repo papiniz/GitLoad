@@ -105,6 +105,7 @@ struct ScanReport {
     std::vector<CertFinding> cert_findings;
     CertSummary cert_summary;
     std::vector<std::string> warnings;
+    std::vector<std::string> temp_extract_dirs;
     std::vector<std::string> unsupported_types;
     std::vector<std::string> scan_errors;
     std::string inferred_project_type;

@@ -792,6 +792,7 @@ ScanReport SecurityScanner::scan_discovery(
     const auto t_start = std::chrono::steady_clock::now();
     ScanReport report;
     report.warnings = disc.warnings;
+    report.temp_extract_dirs = disc.temp_extract_dirs;
     report.inferred_project_type = disc.inferred_project_type;
     report.total_size_bytes = disc.total_size_bytes;
     report.inside_git_repo = disc.inside_git_repo;

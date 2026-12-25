@@ -46,6 +46,7 @@ private:
     void reply_error(const std::string& id, const std::string& error);
 
     std::vector<std::string> open_native_picker(bool pick_folders);
+    void cleanup_extract_dirs();
     void run_startup_update_check();
 
     HWND hwnd_ = nullptr;
@@ -67,6 +68,7 @@ private:
     // Active upload session state (mutex-guarded)
     std::mutex session_mu_;
     std::vector<scanner::SourceMapping> mappings_;
+    std::vector<std::string> active_extract_dirs_;
     scanner::ScanReport last_scan_;
     sanitizer::StagingManager staging_;
     scanner::CertFilterMode cert_mode_ = scanner::CertFilterMode::ManualReview;

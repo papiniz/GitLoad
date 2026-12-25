@@ -375,3 +375,92 @@ TEST_CASE("PE inspector extracts arch, subsystem, Authenticode flag, and leaked 
 
     fs::remove_all(dir);
 }
+
+TEST_CASE("Folder hierarchy preservation and safe ZIP unpacking") {
+    using namespace gitload::scanner;
+
+    auto dir = make_temp_dir("folder_zip");
+    auto drv_dir = dir / "MyDriver";
+    write_file(drv_dir / "src/main.c", "int main() { return 0; }\n");
+    write_file(drv_dir / "sub/helper.h", "#pragma once\n");
+
+    SourceMapping sm_folder{gitload::path_utils::wide_to_utf8(drv_dir.wstring()), "MyDriver", true, false};
+    auto disc_folder = FsScanner::discover({sm_folder});
+    REQUIRE(disc_folder.files.size() == 2);
+    bool has_main = false, has_helper = false;
+    for (const auto& f : disc_folder.files) {
+        if (f.repo_path == "MyDriver/src/main.c") has_main = true;
+        if (f.repo_path == "MyDriver/sub/helper.h") has_helper = true;
+    }
+    CHECK(has_main);
+    CHECK(has_helper);
+
+    auto loose_zip = dir / "pkg.zip";
+    {
+        mz_zip_archive zip{};
+        std::string zp = gitload::path_utils::wide_to_utf8(loose_zip.wstring());
+        mz_zip_writer_init_file(&zip, zp.c_str(), 0);
+        const char* a = "hello";
+        mz_zip_writer_add_mem(&zip, "src/a.cpp", a, 5, MZ_NO_COMPRESSION);
+        std::string sec = "TOKEN = \"" + make_fake_ghp() + "\"\n";
+        mz_zip_writer_add_mem(&zip, "config.py", sec.data(), sec.size(), MZ_NO_COMPRESSION);
+        const char* esc = "evil";
+        mz_zip_writer_add_mem(&zip, "../escape.txt", esc, 4, MZ_NO_COMPRESSION);
+        const char* mac = "meta";
+        mz_zip_writer_add_mem(&zip, "__MACOSX/junk", mac, 4, MZ_NO_COMPRESSION);
+        mz_zip_writer_finalize_archive(&zip);
+        mz_zip_writer_end(&zip);
+    }
+
+    SourceMapping sm_zip_unpack{gitload::path_utils::wide_to_utf8(loose_zip.wstring()), "pkg", false, true};
+    auto rep_zip = SecurityScanner::scan_paths({sm_zip_unpack});
+    bool saw_a = false, saw_cfg = false, saw_escape = false, saw_mac = false, saw_secret = false;
+    for (const auto& fm : rep_zip.files) {
+        if (fm.repo_path == "pkg/src/a.cpp") saw_a = true;
+        if (fm.repo_path == "pkg/config.py") saw_cfg = true;
+        if (fm.repo_path.find("escape.txt") != std::string::npos) saw_escape = true;
+        if (fm.repo_path.find("__MACOSX") != std::string::npos) saw_mac = true;
+    }
+    for (const auto& f : rep_zip.findings) {
+        if (f.repo_path == "pkg/config.py" && f.rule_name == "GitHub Classic PAT") saw_secret = true;
+    }
+    CHECK(saw_a);
+    CHECK(saw_cfg);
+    CHECK_FALSE(saw_escape);
+    CHECK_FALSE(saw_mac);
+    CHECK(saw_secret);
+    REQUIRE(rep_zip.temp_extract_dirs.size() == 1);
+    CHECK_FALSE(fs::exists(fs::path(gitload::path_utils::utf8_to_wide(rep_zip.temp_extract_dirs[0])).parent_path() / "escape.txt"));
+    for (const auto& td : rep_zip.temp_extract_dirs) fs::remove_all(gitload::path_utils::utf8_to_wide(td));
+
+    auto nested_zip = dir / "MyProj.zip";
+    {
+        mz_zip_archive zip{};
+        std::string zp = gitload::path_utils::wide_to_utf8(nested_zip.wstring());
+        mz_zip_writer_init_file(&zip, zp.c_str(), 0);
+        const char* b = "code";
+        mz_zip_writer_add_mem(&zip, "MyProj/src/app.cpp", b, 4, MZ_NO_COMPRESSION);
+        mz_zip_writer_add_mem(&zip, "MyProj/README.md", b, 4, MZ_NO_COMPRESSION);
+        mz_zip_writer_finalize_archive(&zip);
+        mz_zip_writer_end(&zip);
+    }
+
+    SourceMapping sm_nested{gitload::path_utils::wide_to_utf8(nested_zip.wstring()), "MyProj", false, true};
+    auto disc_nested = FsScanner::discover({sm_nested});
+    bool saw_no_double = false, saw_double = false;
+    for (const auto& f : disc_nested.files) {
+        if (f.repo_path == "MyProj/src/app.cpp") saw_no_double = true;
+        if (f.repo_path.find("MyProj/MyProj/") == 0) saw_double = true;
+    }
+    CHECK(saw_no_double);
+    CHECK_FALSE(saw_double);
+    for (const auto& td : disc_nested.temp_extract_dirs) fs::remove_all(gitload::path_utils::utf8_to_wide(td));
+
+    SourceMapping sm_keep_zip{gitload::path_utils::wide_to_utf8(loose_zip.wstring()), "", false, false};
+    auto disc_keep = FsScanner::discover({sm_keep_zip});
+    REQUIRE(disc_keep.files.size() == 1);
+    CHECK(disc_keep.files[0].repo_path == "pkg.zip");
+    CHECK(disc_keep.temp_extract_dirs.empty());
+
+    fs::remove_all(dir);
+}

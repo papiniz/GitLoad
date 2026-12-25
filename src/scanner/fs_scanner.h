@@ -9,8 +9,9 @@ namespace gitload::scanner {
 
 struct SourceMapping {
     std::string local_path;
-    std::string dest_prefix; // "" => repo root, e.g. "src", "docs", "resources"
+    std::string dest_prefix;
     bool is_directory = false;
+    bool extract_zip = false;
 };
 
 struct DiscoveredFile {
@@ -29,7 +30,8 @@ struct DiscoveredFile {
 struct DiscoveryResult {
     std::vector<DiscoveredFile> files;
     std::vector<std::string> warnings;
-    std::string inferred_project_type; // node | python | cpp | rust | go | dotnet | mixed | static
+    std::vector<std::string> temp_extract_dirs;
+    std::string inferred_project_type;
     uint64_t total_size_bytes = 0;
     bool inside_git_repo = false;
 };

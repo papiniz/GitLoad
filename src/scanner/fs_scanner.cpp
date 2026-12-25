@@ -1,7 +1,11 @@
 #include "scanner/fs_scanner.h"
+#include "core/crypto_utils.h"
 #include "core/path_utils.h"
 
+#include <miniz.h>
+
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <unordered_set>
@@ -105,6 +109,161 @@ static void add_discovered_file(const std::filesystem::path& fp,
     out.files.push_back(std::move(df));
 }
 
+static bool is_under_special_dir(const std::string& norm_path, const std::string& dir_name_lower) {
+    std::string lower = path_utils::to_lower_ascii(norm_path);
+    if (lower.rfind(dir_name_lower + "/", 0) == 0) return true;
+    if (lower.find("/" + dir_name_lower + "/") != std::string::npos) return true;
+    return false;
+}
+
+static void unpack_zip_mapping(const std::filesystem::path& zip_path,
+                               const std::string& prefix,
+                               bool skip_dot_git,
+                               size_t max_files,
+                               DiscoveryResult& out,
+                               std::unordered_set<std::string>& seen) {
+    constexpr uint64_t kMaxEntryBytes = 200ULL * 1024ULL * 1024ULL;
+    constexpr uint64_t kMaxTotalExtractBytes = 512ULL * 1024ULL * 1024ULL;
+
+    FILE* fp = _wfopen(zip_path.c_str(), L"rb");
+    if (!fp) {
+        out.warnings.push_back("Failed to open ZIP archive: " + path_utils::wide_to_utf8(zip_path.wstring()));
+        return;
+    }
+
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_cfile(&zip, fp, 0, 0)) {
+        std::fclose(fp);
+        out.warnings.push_back("Invalid or unreadable ZIP archive: " + path_utils::wide_to_utf8(zip_path.wstring()));
+        return;
+    }
+
+    struct PendingEntry {
+        mz_uint index = 0;
+        std::string norm_entry;
+        uint64_t uncomp_size = 0;
+    };
+
+    std::vector<PendingEntry> entries;
+    mz_uint count = mz_zip_reader_get_num_files(&zip);
+    uint64_t planned_bytes = 0;
+    for (mz_uint i = 0; i < count; ++i) {
+        if (entries.size() + out.files.size() >= max_files) {
+            out.warnings.push_back("Reached max file scan limit (" + std::to_string(max_files) + ") while reading ZIP.");
+            break;
+        }
+        mz_zip_archive_file_stat stat{};
+        if (!mz_zip_reader_file_stat(&zip, i, &stat)) continue;
+        if (stat.m_is_directory) continue;
+
+        std::string raw_name = stat.m_filename;
+        std::replace(raw_name.begin(), raw_name.end(), '\\', '/');
+        if (!raw_name.empty() && raw_name.back() == '/') continue;
+
+        auto norm = path_utils::normalize_repo_path(raw_name);
+        if (!norm) {
+            out.warnings.push_back("Rejected unsafe ZIP entry path: " + raw_name);
+            continue;
+        }
+        if (is_under_special_dir(*norm, "__macosx")) continue;
+        if (skip_dot_git && is_under_special_dir(*norm, ".git")) continue;
+
+        if ((stat.m_bit_flag & 0x1) != 0) {
+            out.warnings.push_back("Skipped encrypted ZIP entry: " + *norm);
+            continue;
+        }
+        if (stat.m_uncomp_size > kMaxEntryBytes) {
+            out.warnings.push_back("Skipped ZIP entry exceeding 200 MB limit: " + *norm);
+            continue;
+        }
+        if (planned_bytes + stat.m_uncomp_size > kMaxTotalExtractBytes) {
+            out.warnings.push_back("ZIP extraction reached 512 MB safety cap; remaining entries skipped.");
+            break;
+        }
+        planned_bytes += stat.m_uncomp_size;
+        entries.push_back({i, *norm, stat.m_uncomp_size});
+    }
+
+    if (entries.empty()) {
+        mz_zip_reader_end(&zip);
+        std::fclose(fp);
+        out.warnings.push_back("No extractable files found in ZIP: " + path_utils::wide_to_utf8(zip_path.filename().wstring()));
+        return;
+    }
+
+    std::string common_top;
+    bool all_share_top = true;
+    for (const auto& e : entries) {
+        auto sl = e.norm_entry.find('/');
+        if (sl == std::string::npos) {
+            all_share_top = false;
+            break;
+        }
+        std::string top = e.norm_entry.substr(0, sl);
+        if (common_top.empty()) common_top = top;
+        else if (path_utils::to_lower_ascii(common_top) != path_utils::to_lower_ascii(top)) {
+            all_share_top = false;
+            break;
+        }
+    }
+
+    bool strip_outer = !prefix.empty() && all_share_top &&
+                       !common_top.empty() &&
+                       path_utils::to_lower_ascii(common_top) == path_utils::to_lower_ascii(prefix);
+
+    std::filesystem::path extract_root =
+        path_utils::get_staging_root_dir() / L"_zip_unpack" / path_utils::utf8_to_wide(crypto::random_hex_id(8));
+    std::error_code ec;
+    std::filesystem::create_directories(extract_root, ec);
+    if (ec) {
+        mz_zip_reader_end(&zip);
+        std::fclose(fp);
+        out.warnings.push_back("Failed to create temporary ZIP extraction directory.");
+        return;
+    }
+    out.temp_extract_dirs.push_back(path_utils::wide_to_utf8(extract_root.wstring()));
+
+    for (const auto& e : entries) {
+        std::string rel = e.norm_entry;
+        if (strip_outer) {
+            auto sl = rel.find('/');
+            if (sl != std::string::npos && sl + 1 < rel.size()) {
+                rel = rel.substr(sl + 1);
+            }
+        }
+        std::string repo_path = prefix.empty() ? rel : (prefix + "/" + rel);
+        auto norm_dest = path_utils::normalize_repo_path(repo_path);
+        if (!norm_dest) {
+            out.warnings.push_back("Rejected unsafe ZIP destination path: " + repo_path);
+            continue;
+        }
+        auto out_file = path_utils::safe_join_under(extract_root, *norm_dest);
+        if (!out_file) {
+            out.warnings.push_back("Rejected out-of-bounds ZIP destination path: " + *norm_dest);
+            continue;
+        }
+        if (out_file->has_parent_path()) {
+            std::filesystem::create_directories(out_file->parent_path(), ec);
+        }
+        FILE* out_fp = _wfopen(out_file->c_str(), L"wb");
+        if (!out_fp) {
+            out.warnings.push_back("Failed to create extracted file: " + *norm_dest);
+            continue;
+        }
+        mz_bool ok = mz_zip_reader_extract_to_cfile(&zip, e.index, out_fp, 0);
+        std::fclose(out_fp);
+        if (!ok) {
+            std::filesystem::remove(*out_file, ec);
+            out.warnings.push_back("Failed to extract ZIP entry: " + e.norm_entry);
+            continue;
+        }
+        add_discovered_file(*out_file, *norm_dest, out, seen);
+    }
+
+    mz_zip_reader_end(&zip);
+    std::fclose(fp);
+}
+
 DiscoveryResult FsScanner::discover(const std::vector<SourceMapping>& mappings,
                                     bool skip_dot_git,
                                     size_t max_files) {
@@ -164,6 +323,8 @@ DiscoveryResult FsScanner::discover(const std::vector<SourceMapping>& mappings,
                 std::string rp = prefix.empty() ? rel_str : (prefix + "/" + rel_str);
                 add_discovered_file(entry_path, rp, out, seen);
             }
+        } else if (m.extract_zip && path_utils::lower_extension(m.local_path) == ".zip") {
+            unpack_zip_mapping(lp, prefix, skip_dot_git, max_files, out, seen);
         } else {
             std::string fname = path_utils::wide_to_utf8(lp.filename().wstring());
             std::string rp = prefix.empty() ? fname : (prefix + "/" + fname);

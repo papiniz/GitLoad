@@ -25,6 +25,9 @@ interface Mapping {
   local_path: string;
   dest_prefix: string;
   is_directory: boolean;
+  is_zip?: boolean;
+  extract_zip?: boolean;
+  default_folder_name?: string;
 }
 
 interface DiffReport {
@@ -155,7 +158,13 @@ export const UploadPipelineView: React.FC<Props> = ({
     setBusy(true);
     try {
       const res = await rpc<ScanResponse & { large_files: LargeFileItem[] }>('scan.run', {
-        mappings, owner, repo, branch, mode, sync_remote_dir: syncDir, cert_mode: certMode, create_staging: true
+        mappings: mappings.map((m) => ({
+          local_path: m.local_path,
+          dest_prefix: m.dest_prefix,
+          is_directory: m.is_directory,
+          extract_zip: Boolean(m.extract_zip)
+        })),
+        owner, repo, branch, mode, sync_remote_dir: syncDir, cert_mode: certMode, create_staging: true
       });
       setScanData(res);
       setStats(res.stats || null);
@@ -326,34 +335,98 @@ export const UploadPipelineView: React.FC<Props> = ({
             </div>
 
             {mappings.length > 0 && (
-              <table className="gl-table">
-                <thead><tr><th>Local Path</th><th>Type</th><th>Destination Prefix</th><th></th></tr></thead>
-                <tbody>
-                  {mappings.map((m, idx) => (
-                    <tr key={m.local_path}>
-                      <td className="font-mono-ui selectable">{m.local_path}</td>
-                      <td className="text-[var(--text-muted)]">{m.is_directory ? 'Folder' : 'File'}</td>
-                      <td>
-                        <input
-                          className="gl-input !h-[26px] font-mono-ui w-[200px]"
-                          placeholder="(repo root)"
-                          value={m.dest_prefix}
-                          onChange={(e) => {
-                            const copy = [...mappings];
-                            copy[idx] = { ...copy[idx], dest_prefix: e.target.value };
-                            setMappings(copy);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <button className="gl-btn gl-btn-ghost gl-btn-sm text-[#fca5a5]" onClick={() => setMappings(mappings.filter((_, i) => i !== idx))}>
-                          <Trash2 size={12} />
-                        </button>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="gl-table">
+                  <thead>
+                    <tr>
+                      <th>Local Path</th>
+                      <th>Type</th>
+                      <th>Structure</th>
+                      <th>Destination Prefix</th>
+                      <th>Repo Target</th>
+                      <th></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {mappings.map((m, idx) => {
+                      const isZip = Boolean(m.is_zip || (!m.is_directory && m.local_path.toLowerCase().endsWith('.zip')));
+                      const cleanPrefix = m.dest_prefix.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+                      const baseName = m.local_path.split(/[\\/]/).pop() || m.local_path;
+                      const fallbackFolder = m.default_folder_name || (isZip ? baseName.replace(/\.zip$/i, '') : baseName);
+                      const repoTarget = m.is_directory
+                        ? (cleanPrefix ? `${cleanPrefix}/...` : '/ (root contents)')
+                        : (isZip && m.extract_zip)
+                        ? (cleanPrefix ? `${cleanPrefix}/... (unpacked)` : '/... (unpacked)')
+                        : (cleanPrefix ? `${cleanPrefix}/${baseName}` : baseName);
+
+                      return (
+                        <tr key={m.local_path}>
+                          <td className="font-mono-ui selectable max-w-[280px] truncate" title={m.local_path}>{m.local_path}</td>
+                          <td>
+                            <span className={`gl-badge ${m.is_directory ? 'gl-badge-accent' : isZip ? 'gl-badge-warning' : ''}`}>
+                              {m.is_directory ? 'Folder' : isZip ? 'ZIP Archive' : 'File'}
+                            </span>
+                          </td>
+                          <td>
+                            {m.is_directory ? (
+                              <button
+                                className="gl-btn gl-btn-sm"
+                                onClick={() => {
+                                  const copy = [...mappings];
+                                  copy[idx] = {
+                                    ...copy[idx],
+                                    dest_prefix: cleanPrefix ? '' : fallbackFolder
+                                  };
+                                  setMappings(copy);
+                                }}
+                              >
+                                {cleanPrefix ? 'Flatten to root' : `Keep folder (${fallbackFolder}/)`}
+                              </button>
+                            ) : isZip ? (
+                              <button
+                                className={`gl-btn gl-btn-sm ${m.extract_zip ? 'gl-btn-primary' : ''}`}
+                                onClick={() => {
+                                  const nextExtract = !m.extract_zip;
+                                  const copy = [...mappings];
+                                  copy[idx] = {
+                                    ...copy[idx],
+                                    is_zip: true,
+                                    extract_zip: nextExtract,
+                                    dest_prefix: nextExtract ? (cleanPrefix || fallbackFolder) : ''
+                                  };
+                                  setMappings(copy);
+                                }}
+                              >
+                                {m.extract_zip ? 'Unpack as folder' : 'Keep .zip file'}
+                              </button>
+                            ) : (
+                              <span className="text-[11.5px] text-[var(--text-muted)]">Direct file</span>
+                            )}
+                          </td>
+                          <td>
+                            <input
+                              className="gl-input !h-[26px] font-mono-ui w-[170px]"
+                              placeholder="(repo root)"
+                              value={m.dest_prefix}
+                              onChange={(e) => {
+                                const copy = [...mappings];
+                                copy[idx] = { ...copy[idx], dest_prefix: e.target.value };
+                                setMappings(copy);
+                              }}
+                            />
+                          </td>
+                          <td className="font-mono-ui text-[11.5px] text-[#93c5fd] whitespace-nowrap">{repoTarget}</td>
+                          <td>
+                            <button className="gl-btn gl-btn-ghost gl-btn-sm text-[#fca5a5]" onClick={() => setMappings(mappings.filter((_, i) => i !== idx))}>
+                              <Trash2 size={12} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
 

@@ -36,6 +36,62 @@ App::~App() {
     shutting_down_.store(true);
     cancel_upload_.store(true);
     cancel_device_flow_.store(true);
+    std::lock_guard<std::mutex> lock(session_mu_);
+    cleanup_extract_dirs();
+}
+
+void App::cleanup_extract_dirs() {
+    for (const auto& d : active_extract_dirs_) {
+        std::error_code ec;
+        std::filesystem::remove_all(path_utils::utf8_to_wide(d), ec);
+    }
+    active_extract_dirs_.clear();
+}
+
+static nlohmann::json build_picked_item_json(const std::string& p) {
+    std::string trimmed = p;
+    while (trimmed.size() > 3 && (trimmed.back() == '\\' || trimmed.back() == '/')) {
+        trimmed.pop_back();
+    }
+    std::filesystem::path fp(path_utils::utf8_to_wide(trimmed));
+    std::error_code ec;
+    bool is_dir = std::filesystem::is_directory(fp, ec);
+    if (is_dir) {
+        std::string raw_name = path_utils::wide_to_utf8(fp.filename().wstring());
+        auto norm = path_utils::normalize_repo_path(raw_name);
+        std::string folder_name = norm.value_or("");
+        return {
+            {"local_path", trimmed},
+            {"is_directory", true},
+            {"is_zip", false},
+            {"extract_zip", false},
+            {"dest_prefix", folder_name},
+            {"default_folder_name", folder_name}
+        };
+    }
+    std::string ext = path_utils::lower_extension(trimmed);
+    bool is_zip = (ext == ".zip");
+    if (is_zip) {
+        std::string raw_stem = path_utils::wide_to_utf8(fp.stem().wstring());
+        auto norm = path_utils::normalize_repo_path(raw_stem);
+        std::string zip_folder = norm.value_or("");
+        return {
+            {"local_path", trimmed},
+            {"is_directory", false},
+            {"is_zip", true},
+            {"extract_zip", true},
+            {"dest_prefix", zip_folder},
+            {"default_folder_name", zip_folder}
+        };
+    }
+    return {
+        {"local_path", trimmed},
+        {"is_directory", false},
+        {"is_zip", false},
+        {"extract_zip", false},
+        {"dest_prefix", ""},
+        {"default_folder_name", ""}
+    };
 }
 
 bool App::initialize(HINSTANCE hInstance, int nCmdShow) {
@@ -400,9 +456,7 @@ void App::handle_rpc_message(const std::string& raw_json, const std::vector<std:
             if (!dropped_paths.empty()) {
                 nlohmann::json items = nlohmann::json::array();
                 for (const auto& p : dropped_paths) {
-                    std::error_code ec;
-                    bool is_dir = std::filesystem::is_directory(path_utils::utf8_to_wide(p), ec);
-                    items.push_back({{"local_path", p}, {"is_directory", is_dir}, {"dest_prefix", ""}});
+                    items.push_back(build_picked_item_json(p));
                 }
                 emit_event("files_dropped", items);
             }
@@ -424,9 +478,7 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
         auto picked = open_native_picker(folders);
         nlohmann::json items = nlohmann::json::array();
         for (const auto& p : picked) {
-            std::error_code ec;
-            bool is_dir = std::filesystem::is_directory(path_utils::utf8_to_wide(p), ec);
-            items.push_back({{"local_path", p}, {"is_directory", is_dir}, {"dest_prefix", ""}});
+            items.push_back(build_picked_item_json(p));
         }
         reply_ok(id, items);
         return;
@@ -701,6 +753,7 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                         sm.local_path = m.value("local_path", "");
                         sm.dest_prefix = m.value("dest_prefix", "");
                         sm.is_directory = m.value("is_directory", false);
+                        sm.extract_zip = m.value("extract_zip", false);
                         if (!sm.local_path.empty()) maps.push_back(std::move(sm));
                     }
                 }
@@ -715,6 +768,8 @@ void App::dispatch_rpc(const std::string& id, const std::string& method, const n
                 auto report = scanner::SecurityScanner::scan_paths(maps, custom_rules, ignore_rules, cmode, {});
 
                 std::lock_guard<std::mutex> lock(session_mu_);
+                cleanup_extract_dirs();
+                active_extract_dirs_ = report.temp_extract_dirs;
                 mappings_ = maps;
                 last_scan_ = report;
                 cert_mode_ = cmode;
