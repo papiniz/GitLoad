@@ -1,0 +1,46 @@
+{
+  "nav": {
+    "overview": "Genel Bakış",
+    "repositories": "Depolar",
+    "upload": "Yükleme",
+    "explorer": "Dosya Gezgini",
+    "readme": "README Düzenleyici",
+    "security": "Güvenlik Merkezi",
+    "history": "Yükleme Geçmişi",
+    "settings": "Ayarlar"
+  },
+  "common": {
+    "refresh": "Yenile",
+    "save": "Kaydet",
+    "cancel": "İptal",
+    "create": "Oluştur",
+    "delete": "Sil",
+    "close": "Kapat",
+    "connected": "Bağlı",
+    "disconnected": "Bağlı değil",
+    "private": "Özel",
+    "public": "Herkese Açık",
+    "search": "Ara..."
+  },
+  "overview": {
+    "account": "GitHub Hesabı",
+    "quickUpload": "Hızlı Yükleme",
+    "createRepo": "Depo Oluştur",
+    "recentRepos": "Son Erişilen Depolar",
+    "recentActivity": "Son Yayınlama Etkinliği",
+    "appVersion": "Yüklü Sürüm",
+    "noActivity": "Henüz yayınlama işlemi kaydedilmedi."
+  },
+  "upload": {
+    "stepSelect": "1. Seç & Eşle",
+    "stepScan": "2. Tara & Temizle",
+    "stepDiff": "3. Fark Raporu",
+    "stepGate": "4. Son Onay",
+    "stepDone": "5. Yayınlandı",
+    "addFiles": "Dosya Ekle",
+    "addFolders": "Klasör Ekle",
+    "dropHint": "Dosya veya klasörleri buraya sürükleyip bırakın ya da yukarıdaki seçicileri kullanın.",
+    "runScan": "Güvenlik Taraması Başlat",
+    "certTitle": "Sertifika ve İmzalama Dosyaları (İsteğe Bağlı Filtre)"
+  }
+}

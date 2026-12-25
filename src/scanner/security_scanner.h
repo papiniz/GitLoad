@@ -1,0 +1,118 @@
+#pragma once
+
+#include "core/database.h"
+#include "scanner/cert_filter.h"
+#include "scanner/fs_scanner.h"
+
+#include <nlohmann/json.hpp>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace gitload::scanner {
+
+enum class FindingCategory {
+    Secret,
+    SensitiveFile,
+    Privacy,
+    UnnecessaryFile,
+    Archive,
+    Binary,
+    Symlink,
+    Oversized
+};
+
+enum class Severity {
+    Critical,
+    High,
+    Medium,
+    Low,
+    Info
+};
+
+enum class FilePurpose {
+    RequiredSource,
+    RequiredRuntime,
+    BuildArtifact,
+    Temporary,
+    DevelopmentOnly,
+    Sensitive,
+    UnnecessaryDuplicate,
+    Unknown
+};
+
+struct SecurityFinding {
+    std::string id;
+    std::string local_path;
+    std::string repo_path;
+    FindingCategory category = FindingCategory::Secret;
+    Severity severity = Severity::Medium;
+    std::string confidence; // high | medium | low
+    std::string rule_name;
+    std::string description;
+    int line = 0;
+    int column = 0;
+    std::string redacted_snippet;
+    std::string suggested_action; // exclude | replace_secret | remove_line | review | use_lfs
+    std::string suggested_placeholder;
+    std::string raw_match_sha256; // internal identifier for sanitizer replacement without leaking secret to UI
+};
+
+struct FileScanMeta {
+    std::string local_path;
+    std::string repo_path;
+    std::string extension;
+    uint64_t size_bytes = 0;
+    bool is_binary = false;
+    bool is_executable = false;
+    bool is_archive = false;
+    bool is_broken_symlink = false;
+    FilePurpose purpose = FilePurpose::RequiredSource;
+    std::string purpose_reason;
+    std::string sha256;
+    std::string duplicate_of;
+};
+
+struct ScanReport {
+    std::vector<FileScanMeta> files;
+    std::vector<SecurityFinding> findings;
+    std::vector<CertFinding> cert_findings;
+    CertSummary cert_summary;
+    std::vector<std::string> warnings;
+    std::string inferred_project_type;
+    uint64_t total_size_bytes = 0;
+    bool inside_git_repo = false;
+    int critical_count = 0;
+    int high_count = 0;
+    int medium_count = 0;
+    int low_count = 0;
+    int info_count = 0;
+};
+
+class SecurityScanner {
+public:
+    static std::string category_to_string(FindingCategory c);
+    static std::string severity_to_string(Severity s);
+    static std::string purpose_to_string(FilePurpose p);
+
+    static ScanReport scan_discovery(
+        const DiscoveryResult& disc,
+        const std::vector<core::CustomSecretRule>& custom_rules = {},
+        const std::vector<core::IgnoreRule>& ignore_rules = {},
+        CertFilterMode cert_mode = CertFilterMode::ManualReview,
+        const std::unordered_map<std::string, CertDecision>& cert_overrides = {},
+        uint64_t max_text_scan_bytes = 4ULL * 1024ULL * 1024ULL);
+
+    static ScanReport scan_paths(
+        const std::vector<SourceMapping>& mappings,
+        const std::vector<core::CustomSecretRule>& custom_rules = {},
+        const std::vector<core::IgnoreRule>& ignore_rules = {},
+        CertFilterMode cert_mode = CertFilterMode::ManualReview,
+        const std::unordered_map<std::string, CertDecision>& cert_overrides = {});
+
+    static std::string redact_value(const std::string& val);
+    static nlohmann::json finding_to_json(const SecurityFinding& f);
+    static nlohmann::json report_to_json(const ScanReport& r);
+};
+
+} // namespace gitload::scanner

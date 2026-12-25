@@ -1,0 +1,49 @@
+# Build outputs
+build/
+build-*/
+out/
+dist/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# IDE & OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# Logs & local state
+*.log
+*.db
+*.db-shm
+*.db-wal
+staging/
+
+# Secrets & signing material (never commit)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+*.p8
+*.jks
+*.keystore
+*.mobileprovision
+gitload_release_ecdsa_p256*

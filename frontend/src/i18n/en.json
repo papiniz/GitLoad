@@ -1,0 +1,46 @@
+{
+  "nav": {
+    "overview": "Overview",
+    "repositories": "Repositories",
+    "upload": "Upload",
+    "explorer": "File Explorer",
+    "readme": "README Editor",
+    "security": "Security Center",
+    "history": "Upload History",
+    "settings": "Settings"
+  },
+  "common": {
+    "refresh": "Refresh",
+    "save": "Save",
+    "cancel": "Cancel",
+    "create": "Create",
+    "delete": "Delete",
+    "close": "Close",
+    "connected": "Connected",
+    "disconnected": "Not connected",
+    "private": "Private",
+    "public": "Public",
+    "search": "Search..."
+  },
+  "overview": {
+    "account": "GitHub Account",
+    "quickUpload": "Quick Upload",
+    "createRepo": "Create Repository",
+    "recentRepos": "Recently Accessed Repositories",
+    "recentActivity": "Recent Publishing Activity",
+    "appVersion": "Installed Version",
+    "noActivity": "No publishing operations recorded yet."
+  },
+  "upload": {
+    "stepSelect": "1. Select & Map",
+    "stepScan": "2. Scan & Clean",
+    "stepDiff": "3. Diff Report",
+    "stepGate": "4. Final Approval",
+    "stepDone": "5. Published",
+    "addFiles": "Add Files",
+    "addFolders": "Add Folders",
+    "dropHint": "Drag and drop files or folders here, or use the native pickers above.",
+    "runScan": "Run Security Scan",
+    "certTitle": "Certificate & Signing Files (Optional Filter)"
+  }
+}

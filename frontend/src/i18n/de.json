@@ -1,0 +1,46 @@
+{
+  "nav": {
+    "overview": "Übersicht",
+    "repositories": "Repositorys",
+    "upload": "Hochladen",
+    "explorer": "Datei-Explorer",
+    "readme": "README-Editor",
+    "security": "Sicherheitscenter",
+    "history": "Upload-Verlauf",
+    "settings": "Einstellungen"
+  },
+  "common": {
+    "refresh": "Aktualisieren",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "create": "Erstellen",
+    "delete": "Löschen",
+    "close": "Schließen",
+    "connected": "Verbunden",
+    "disconnected": "Nicht verbunden",
+    "private": "Privat",
+    "public": "Öffentlich",
+    "search": "Suchen..."
+  },
+  "overview": {
+    "account": "GitHub-Konto",
+    "quickUpload": "Schnell-Upload",
+    "createRepo": "Repository erstellen",
+    "recentRepos": "Zuletzt geöffnete Repositorys",
+    "recentActivity": "Letzte Veröffentlichungen",
+    "appVersion": "Installierte Version",
+    "noActivity": "Noch keine Veröffentlichungen aufgezeichnet."
+  },
+  "upload": {
+    "stepSelect": "1. Wählen & Zuordnen",
+    "stepScan": "2. Scannen & Bereinigen",
+    "stepDiff": "3. Diff-Bericht",
+    "stepGate": "4. Abschlussfreigabe",
+    "stepDone": "5. Veröffentlicht",
+    "addFiles": "Dateien hinzufügen",
+    "addFolders": "Ordner hinzufügen",
+    "dropHint": "Dateien oder Ordner hierher ziehen oder die Auswahl oben verwenden.",
+    "runScan": "Sicherheitsscan starten",
+    "certTitle": "Zertifikats- & Signaturdateien (Optionaler Filter)"
+  }
+}
