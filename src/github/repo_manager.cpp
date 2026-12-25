@@ -21,22 +21,27 @@ std::map<std::string, std::string> RepoManager::headers() const {
     return h;
 }
 
+static std::string jstr(const nlohmann::json& j, const char* k, const std::string& def = "") {
+    if (j.contains(k) && j[k].is_string()) return j[k].get<std::string>();
+    return def;
+}
+
 static RepoInfo parse_repo(const nlohmann::json& j) {
     RepoInfo r;
-    r.name = j.value("name", "");
-    r.full_name = j.value("full_name", "");
+    r.name = jstr(j, "name");
+    r.full_name = jstr(j, "full_name");
     if (j.contains("owner") && j["owner"].is_object()) {
-        r.owner = j["owner"].value("login", "");
+        r.owner = jstr(j["owner"], "login");
     }
-    r.description = j.contains("description") && j["description"].is_string() ? j["description"].get<std::string>() : "";
-    r.is_private = j.value("private", false);
-    r.default_branch = j.value("default_branch", "main");
-    r.updated_at = j.value("updated_at", "");
-    r.html_url = j.value("html_url", "");
-    r.clone_url = j.value("clone_url", "");
-    r.language = j.contains("language") && j["language"].is_string() ? j["language"].get<std::string>() : "";
-    r.stargazers_count = j.value("stargazers_count", 0);
-    r.size_kb = j.value("size", 0ULL);
+    r.description = jstr(j, "description");
+    r.is_private = j.contains("private") && j["private"].is_boolean() ? j["private"].get<bool>() : false;
+    r.default_branch = jstr(j, "default_branch", "main");
+    r.updated_at = jstr(j, "updated_at");
+    r.html_url = jstr(j, "html_url");
+    r.clone_url = jstr(j, "clone_url");
+    r.language = jstr(j, "language");
+    r.stargazers_count = j.contains("stargazers_count") && j["stargazers_count"].is_number() ? j["stargazers_count"].get<int>() : 0;
+    r.size_kb = j.contains("size") && j["size"].is_number() ? j["size"].get<uint64_t>() : 0ULL;
     r.is_empty = (r.size_kb == 0);
     return r;
 }

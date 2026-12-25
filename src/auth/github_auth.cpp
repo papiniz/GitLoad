@@ -73,14 +73,18 @@ AccountInfo GitHubAuth::inspect_session() {
 
     try {
         auto j = nlohmann::json::parse(resp.body);
+        auto jstr = [&](const char* k) -> std::string {
+            return (j.contains(k) && j[k].is_string()) ? j[k].get<std::string>() : "";
+        };
         info.connected = true;
-        info.login = j.value("login", "");
-        info.name = j.value("name", "").empty() ? info.login : j.value("name", "");
-        info.email = j.contains("email") && j["email"].is_string() ? j["email"].get<std::string>() : "";
-        info.avatar_url = j.value("avatar_url", "");
-        info.html_url = j.value("html_url", "");
-    } catch (...) {
-        info.error = "Failed to parse GitHub user response.";
+        info.login = jstr("login");
+        std::string nm = jstr("name");
+        info.name = nm.empty() ? info.login : nm;
+        info.email = jstr("email");
+        info.avatar_url = jstr("avatar_url");
+        info.html_url = jstr("html_url");
+    } catch (const std::exception& ex) {
+        info.error = std::string("Failed to parse GitHub user response: ") + ex.what();
         return info;
     }
 

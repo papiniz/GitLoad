@@ -68,17 +68,23 @@ std::vector<uint8_t> UpdateManager::active_public_key() const {
     return std::vector<uint8_t>(kReleasePublicKeyBlob.begin(), kReleasePublicKeyBlob.end());
 }
 
+static std::string jstr_u(const nlohmann::json& j, const char* k) {
+    if (j.contains(k) && j[k].is_string()) return j[k].get<std::string>();
+    return "";
+}
+
 static ReleaseInfo parse_release_json(const nlohmann::json& j) {
     ReleaseInfo r;
-    r.tag_name = j.value("tag_name", "");
+    r.tag_name = jstr_u(j, "tag_name");
     r.version = r.tag_name;
     if (!r.version.empty() && (r.version[0] == 'v' || r.version[0] == 'V')) r.version.erase(r.version.begin());
-    r.name = j.value("name", r.tag_name);
-    r.published_at = j.value("published_at", "");
-    r.body_notes = j.contains("body") && j["body"].is_string() ? j["body"].get<std::string>() : "";
-    r.html_url = j.value("html_url", "");
-    r.prerelease = j.value("prerelease", false);
-    r.draft = j.value("draft", false);
+    r.name = jstr_u(j, "name");
+    if (r.name.empty()) r.name = r.tag_name;
+    r.published_at = jstr_u(j, "published_at");
+    r.body_notes = jstr_u(j, "body");
+    r.html_url = jstr_u(j, "html_url");
+    r.prerelease = j.contains("prerelease") && j["prerelease"].is_boolean() ? j["prerelease"].get<bool>() : false;
+    r.draft = j.contains("draft") && j["draft"].is_boolean() ? j["draft"].get<bool>() : false;
 
     if (j.contains("assets") && j["assets"].is_array()) {
         for (const auto& a : j["assets"]) {
